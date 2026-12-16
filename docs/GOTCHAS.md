@@ -1,5 +1,12 @@
 # GOTCHAS
 
+## S1 validator notes
+
+- Keep the target windowed, foreground, unobstructed and fully on one monitor. The server refuses multiple monitors. Click the remote editor from a fresh frame before typing and again after reconnect or focus loss.
+- Remote lock, MFA and disconnect recognition uses window state, dialog ownership and English OCR signals. Unfamiliar prompts, localization and transitions between probes can escape detection. Stop immediately if a prompt appears. OCR can also reject ordinary content. A stable frame or text match alone cannot prove successful delivery.
+- Check the wheel location visually before scrolling. The server cannot identify guest controls from HWND hit tests. If the center contains a field, slider or dropdown, specify a safe content point.
+- End, stop and expiry delete session files. Inline responses and files imported by clients can persist in client history. Use synthetic data until the separate Windows App and isolation checks pass.
+
 From the S0 spike (`docs/plans/s0-findings.md`), Windows 11 build 26300, 125% DPI:
 
 - **Windows 11 Notepad restores the owner's earlier tabs on launch.** It is not a synthetic-only target; check the tab count (UI Automation) before pinning, or use a harness-owned window.
