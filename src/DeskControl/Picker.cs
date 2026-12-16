@@ -1,4 +1,4 @@
-namespace DeskControl;
+﻿namespace DeskControl;
 
 internal class PassiveForm : Form
 {
@@ -76,8 +76,9 @@ internal sealed class OwnerUi : IDisposable
     readonly CancellationTokenSource cancel = new();
     public TargetPin? Pin { get; private set; }
     public long ClickTime;
-    public OwnerUi(HashSet<string> targets, Action cleanup)
+    public OwnerUi(HashSet<string> targets, Action cleanup, CancellationToken token)
     {
+        using var registration = token.Register(cancel.Cancel);
         thread = new(() =>
         {
             try
