@@ -1,0 +1,194 @@
+## Owner asks (summarized)
+
+| # | Owner's words (summarized, with source) | Slice | Real-data acceptance check | Status |
+|---|---|---|---|---|
+| 1 | "Bring it into Command Deck" (owner, 2026-12-16, per-task brief) | S1–S3 | An actual Command Deck conversation obtains a screenshot of a running Notepad window, types approved text and clicks Calculator. A second conversation cannot. | kept |
+| 2 | "sounds like we would have to build our own that could interact with any app even the remote desktop. new project new lead" (owner, 2026-12-16, `docs/ROADMAP.md`) | S1–S4 | The independently owned server performs the same operations through a real mstsc connection to a disposable local Windows VM, using only the client window’s pixels and input. | kept |
+
+## Goal
+
+Build `desk-control`, an owner-supervised Windows computer-use MCP in the new `computer-use` repository. A Command Deck lead can see and operate one approved application at a time, including an RDP client displaying coding agents, pages and drafted PRs.
+
+**Diagnosis:** none (new capability in an empty scaffold).
+
+## Chosen scope
+
+### Stack
+
+**C# / .NET 10, Windows desktop, local stdio MCP.** One executable using the [official C# MCP SDK](https://github.com/modelcontextprotocol/csharp-sdk), Win32 interop and a dedicated Windows UI thread. No HTTP listener, background service, installation inside the remote desktop or administrator privileges.
+
+Copy Zoom and GCal’s small server layout, exact tool inventory, locked dependencies and stdio smoke tests. Copy `messages-mcp`’s immutable requests, local `Approver`, single-use decisions and architecture tests.
+
+The language departure is deliberate. Windows capture, DPI handling, native consent UI and global hotkeys are the core of this project. C# supports them in one runtime. Node would require a native bridge, Go adds WinRT/COM integration work, and Python adds runtime packaging and dependency management. The tradeoff is another language in the MCP collection.
+
+**Smallest first slice — S1, “See one window.”** Select a real Notepad window locally, approve a 15-minute read-only session, capture its client area, inspect the result locally and prove cleanup and revocation. No input implementation or CD registration required to prove this slice.
+
+### Attachment and privacy
+
+Register `desk-control` in the calling project’s **local-scope** entry in `~/.claude.json`, using an absolute executable path and the approved project root. [Claude Code’s MCP scope documentation](https://code.claude.com/docs/en/mcp#local-scope) confirms that local scope is private to that project.
+
+Skippy enables it through `control_session` with `{conversationId, action:"mcp", servers:["desk-control"], enabled:true}`. Check the returned `applies` and fresh MCP status. Recreate the query when pending. Skippy disables it with `enabled:false`. Never add it to `leadDefault`, project `tool-access.json`, mail definitions or a blanket tool permission.
+
+**Research correction.** The existing grant plumbing is sufficient for discovery. Three findings in the current CD tree require additional safeguards for actual use.
+
+- `mcp/grants/service.js` allows unrestricted conversations to load configured servers. A lead can also self-add a non-mail server. Discovery cannot authorize desktop access.
+- `sdk/session-env.js` supplies no trusted conversation identity or attendance proof to stdio. Grants persist across restarts until removal or archive.
+- `query-runner.js`, `sdk/images.js`, `sdk/history.js` and `services/attachments.js` import inline tool images into durable CD storage. The SDK also persists transcripts by default. Returning a PNG through ordinary MCP, or reading its path through another tool, violates project-only retention.
+
+Keep S1–S2 standalone. **S3 requires a bounded CD integration** for trusted call attribution and transient image handling. Preserve existing grant machinery. No new dashboard UI, embedded computer-control engine or SDK fork.
+
+For a desktop-enabled query, require a fresh, explicitly attended generation with [SDK session persistence disabled](https://code.claude.com/docs/en/agent-sdk/typescript), no resume, and image removal before CD attachment import, tracing or normalization. Preserve the prior durable conversation identity and history. The tradeoff is that desktop turns cannot be resumed from disk. Validate this isolation before exposing screenshots to a model.
+
+### Operating contract
+
+| Boundary | Required behavior |
+|---|---|
+| Tools | `screenshot`, `click`, `type`, `key`, `scroll`, plus `status` and `end`. No shell, arbitrary API invocation, clipboard, window switching or unattended macro facility. |
+| Session | One owner-selected HWND, PID, process creation time, executable path and exact title. Show project, conversation, target, permission tier, expiry and stop key locally. Reapproval required for target identity or title changes. |
+| Attendance | CD issues a single-use call reference through its trusted PreToolUse hook. A local, current-user-only named pipe validates the reference against the live conversation, generation, direct owner turn, tool and arguments. Refuse missing evidence, schedules, routines, background turns, subagents and stale grants. Local owner approval remains mandatory. |
+| Time | Monotonic 15-minute hard deadline from approval, no sliding renewal. Recheck before each capture and input operation. Expiry cancels pending decisions and requires fresh approval. |
+| Stop | Dedicated message loop with [RegisterHotKey](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-registerhotkey), proposed Ctrl+Alt+Shift+Backspace, plus a visible local Stop control. Require successful registration and a focused-target preflight. Ctrl+Alt+Pause conflicts with [mstsc shortcuts](https://learn.microsoft.com/en-us/windows/win32/termserv/terminal-services-shortcut-keys). Stop atomically revokes authority, cancels queued input and releases held keys/buttons. |
+| Revocation | Stop, expiry, lock, disconnect, target destruction, CD grant removal, query retirement, pipe loss and stdin EOF revoke immediately and clean up. A saved CD grant never restores a previous approval. |
+| Confirmation | Every input request requires a fresh local owner decision in drive mode, including clicks, scrolling, text and chords. This covers send, merge, submit, approve, purchase and delete through buttons, shortcuts and unexpected application bindings. No blanket drive approval. |
+| Storage | Keep only the latest capture under `<approved-project>/.tmp/desk/<random-session>/`, owner-only access. Reject arbitrary paths, traversal and reparse-point escapes. Replace superseded frames, delete on end and reap abandoned session directories at startup. No system-temp copies, image logs, clipboard, telemetry or retained thumbnails. |
+
+The lead describes the intended effect and raises the confirmation by requesting the action. The server returns `confirmation_required` with a request ID and displays a non-activating local review panel showing the exact action, target, current frame and marked click point or complete text/chord. Only the local approval callback can authorize it. Poll through `status`. Rejection, timeout, changed arguments, changed frame or lost focus discard the request. Consume approval once. Never retry an uncertain delivery automatically.
+
+Pixels cannot reliably identify a Send button, an implicit form submission or the remote application behind mstsc. Button recognition supplies no authority. An RDP grant covers everything visible inside that approved client. The owner must understand this limitation.
+
+### Capture, coordinates and RDP
+
+- Use [Windows.Graphics.Capture targeting the HWND](https://learn.microsoft.com/windows/win32/api/windows.graphics.capture.interop/nf-windows-graphics-capture-interop-igraphicscaptureiteminterop-createforwindow), D3D11 frame acquisition and a client-area crop. Avoid full-desktop BitBlt and automatic PrintWindow fallback. Refuse protected, blank, stale, minimized, covered or unmappable targets.
+- Declare Per-Monitor V2 DPI awareness before creating windows. Record physical client bounds, screen origin, monitor geometry, DPI, capture dimensions and returned-image scaling with each opaque frame ID. Preserve aspect ratio, initially cap the returned long edge at 1280 pixels.
+- Require the originating frame ID for input. Reverse image scaling into physical client coordinates, translate with `ClientToScreen`, then normalize across the complete virtual desktop, including negative origins, using [absolute virtual-desktop mouse input](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-mouseinput). Reject out-of-bounds points, changed geometry, unexpected hit-test results and overlays.
+- Serialize input. Recheck foreground identity, visibility, grant, expiry and frame immediately before [SendInput](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput). Never steal focus. Use bounded input batches, verify insertion counts and halt on partial delivery. Windows input remains foreground-directed, with an unavoidable small focus-change race.
+- For mstsc, target the displayed remote viewport, excluding client controls, connection bar, borders and letterboxing. Operate in displayed local pixels. Remote scaling is already rendered into that image. Invalidate coordinates when smart sizing, resolution, fullscreen state or monitor placement changes.
+- Prefer [hardware scan codes](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-keybdinput) for RDP keys and layout-tested text. Support Unicode locally where demonstrated. Refuse unsupported remote characters explicitly. Never silently paste. Disable client clipboard redirection for validation.
+- Test the RDP client’s [keyboard redirection settings](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclientsecuredsettings-keyboardhookmode) in windowed and fullscreen modes. Do not assume Windows combinations or the stop chord stay local. Refuse drive mode wherever the stop preflight fails.
+- After input, offer bounded `waitForStableScreen` within `screenshot` or an action result. Compare successive frames over the target region, tolerate caret noise, require consecutive stable samples and return `unstable` after a configurable short deadline. Stability alone cannot establish that a remote operation succeeded.
+- Same-integrity interactive desktop only. Refuse elevated targets, secure desktop, protected surfaces and blocked injection. No UIAccess, elevation workaround or RDP policy changes.
+
+### Benchmark
+
+| Reference | Established capability | Gap for this project |
+|---|---|---|
+| [Claude Desktop](https://support.claude.com/en/articles/14128542-let-claude-use-your-computer-in-cowork) | Per-app consent and tiered permissions. The supplied installed-bundle research identifies a private in-process server and read-only remote-desktop tier. | No reusable CD stdio entry. Owner-configurable RDP drive permission is UNVERIFIED. |
+| [OpenAI computer use](https://learn.chatgpt.com/docs/computer-use) / [API](https://developers.openai.com/api/docs/guides/tools-computer-use) | Windows foreground operation and a screenshot/action loop for custom harnesses. | Direct reuse inside CD and mstsc reliability are UNVERIFIED. |
+| [CursorTouch/Windows-MCP](https://github.com/CursorTouch/Windows-MCP) | Open-source Windows automation, vision and UI Automation. README claims 0.2–0.5 seconds between actions. | Equivalent single-window confinement, mandatory approval and RDP behavior are UNVERIFIED. Broader tool surface than needed. |
+
+Use `docs/plans/benchmark-evidence.md` as supplementary research. No competitor was executed. UI Automation can help native applications but cannot be assumed to expose controls inside an RDP bitmap.
+
+**Felt target:** after approval, find and click a visible Calculator button inside the VM in two model action requests, with one owner confirmation. Aim for a median of five seconds from screenshot request to visible result, excluding time awaiting the owner. Record model time separately.
+
+## Placement
+
+Update `STRUCTURE.md`’s `## Layout` before introducing source directories. The existing scaffold contains no application code to extract.
+
+| Path | Responsibility and placement |
+|---|---|
+| `ComputerUse.sln`, `global.json`, `src/DeskControl.csproj`, `src/packages.lock.json`, `src/app.manifest` | Pinned Windows build, SDK dependencies and DPI declaration. |
+| `allowlist.json`, `src/Mcp/ToolPolicy.cs` | Reviewed exact tool inventory, checked at listing and invocation. Missing or malformed policy denies everything. Separate from CD grants. |
+| `src/Program.cs`, `src/Mcp/StdioServer.cs`, `src/Mcp/DesktopTools.cs` | Composition, transport lifetime and thin tool adapters respectively. |
+| `src/Session/RunLease.cs`, `src/Session/TargetPin.cs`, `src/Session/CallerBinding.cs` | Deadline/revocation, immutable target identity and authenticated CD call binding. |
+| `src/Windows/WindowProbe.cs`, `src/Windows/CoordinateMap.cs` | Window state and physical coordinate transforms. No capture or injection. |
+| `src/Capture/WindowCapture.cs`, `src/Capture/Frame.cs`, `src/Capture/ScreenStability.cs` | Sole capture implementation, frame metadata and settling policy. |
+| `src/Storage/FrameStore.cs` | Sole screenshot filesystem boundary, containment and deletion. |
+| `src/Approval/Approver.cs`, `src/Approval/ActionGate.cs`, `src/Approval/ActionRequest.cs` | Local approval port, single-use decision lifecycle and immutable request. |
+| `src/Owner/TargetPicker.cs`, `src/Owner/ReviewPanel.cs`, `src/Owner/EmergencyStop.cs` | Trusted Windows selection, confirmation and independent stop loop. |
+| `src/Input/InputDispatcher.cs`, `src/Input/KeyboardEncoding.cs`, `src/Input/SendInputDriver.cs` | Last-moment validation, key encoding and sole native injection implementation. |
+| `test/DeskControl.Tests.csproj`, `test/packages.lock.json`, `test/{Architecture,Session,Capture,Approval,Input,Storage,Mcp}/` | Boundary and behavioral suites. |
+| `scripts/check.ps1`, `scripts/build.ps1`, `scripts/setup/register.ps1`, `scripts/validation/desktop.ps1` | Reproducible checks, release build, explicit local registration and validator-only measurements. |
+| `.gitignore`, `README.md`, `docs/mcp-registration.md`, `docs/VALIDATION.md`, existing living docs | Build exclusions, operation, registration, acceptance procedures and design record. Existing `.tmp/` exclusion already covers frames. |
+
+**Command Deck, S3 only.** Paths below are relative to `../command-deck/`.
+
+| Path | Responsibility |
+|---|---|
+| `src/agent/session/mcp/desktop/{admission,call-binding,transient-images}.js` | Extract desktop-specific eligibility, one-use local pipe authority and image suppression into separate modules. |
+| `src/agent/services/conversation-service.js`, `src/agent/session/query-runner.js` | Carry trusted direct-owner ingress into turn state, invoke desktop lifecycle boundaries and suppress desktop images before attachment conversion. Keep policy outside these existing coordinators. |
+| `src/agent/session/sdk/query/{query-options,query-hooks,query-control}.js` | Apply isolated SDK options, issue attributed calls and revoke on interrupt/retirement. Preserve ordinary query behavior. |
+| `src/agent/session/mcp/grants/control.js` | Revoke live desktop authority immediately when the named grant is removed, even if query recreation remains pending. |
+| `test/agent/session/mcp/desktop/{admission,privacy,lifecycle}.test.js`, `src/testing/runner/manifest/agent.js` | Host regression tests and required suite registration. |
+| `STRUCTURE.md`, `docs/{ARCHITECTURE,FEATURES,GOTCHAS}.md` | Document the externally owned server and transient query exception. |
+
+Keep every code file below approximately 800 lines. Extract query-generation setup or stream preparation from `query-runner.js` if expanded coordination approaches that limit.
+
+## Sequence
+
+1. **essential — S1, See one window.** Establish layout, locked build, stdio composition, default-deny tools, local picker, lease, stop, capture and frame cleanup. Expose read-only tools only. Prove foreground and privacy refusal locally. No CD callers yet.
+2. **essential — S2, One confirmed action.** Implement `ActionGate`, local review, coordinate mapping and the sole input driver. Start with one Calculator click. Add bounded text, keys and scroll through the same gate. Extend the existing S1 tool adapters. No alternative delivery path.
+3. **essential — S3, Attach one conversation.** Implement CD admission and transient query handling before enabling the MCP entry. Follow the existing `ConversationService.run` → `queryRunner.sendReserved` → `queryOptions`/`queryHooks` path. Bind only direct owner prompts in explicitly granted, allowlisted project conversations. Have the hook replace model-supplied references, verify them once through the local pipe, and revoke on turn end or grant loss. Deny unrelated tools that could persist or export frames during desktop turns. Verify that ordinary history/resume, grants and attachment behavior remain unchanged.
+4. **essential — S4, Drive the disposable VM.** Extend the existing capture and input modules with viewport checks, scan-code handling, stable-screen waits and RDP stop preflight. Validate real mstsc through the same MCP contract. Treat unsupported configurations as explicit refusals.
+5. **optional — S5, Improve usability.** Add cropped high-resolution inspection and configurable settling thresholds after measurements. Retain all approval and targeting rules.
+
+## Tests
+
+| Suite | Required cases |
+|---|---|
+| `test/Architecture/BoundariesTests.cs` | Roslyn symbol analysis restricts native capture to `WindowCapture`, injection to `SendInputDriver`, driver calls to `InputDispatcher`, approval activation to owner UI and screenshot writes to `FrameStore`. Reject indirect references and alternate native input APIs. Include deliberately forbidden synthetic snippets proving detection. Enforce file cap. |
+| `test/Session/RunLeaseTests.cs`, `TargetPinTests.cs` | Monotonic expiry, late callbacks, stop races, handle reuse, title/PID changes, focus loss, disconnect and revoked caller. |
+| `test/Capture/CoordinateMapTests.cs`, `ScreenStabilityTests.cs` | Negative monitor origins, mixed DPI, scaled images, remote viewport margins, resize invalidation, caret noise, delayed response and timeout. |
+| `test/Approval/ActionGateTests.cs`, `test/Input/DispatcherTests.cs` | Every input primitive gated. Deny forged, expired, altered, reused and concurrent approvals. Include Enter, Ctrl+Enter, multiline text, click, scroll and Delete. Partial injection never retries. |
+| `test/Storage/FrameStoreTests.cs` | Traversal, junction escape, cleanup after EOF/expiry/stop, abandoned runs, bounded retention and redacted errors. |
+| `test/Mcp/StdioTests.cs` | Real stdio child with bounded timeout, exact tool list, direct-call rejection, invalid policy, malformed arguments and clean shutdown. No UI or live systems in automated tests. |
+| CD desktop suites | Two conversations, self-add without consent, unrestricted contexts, scheduled and background turns, forged references, stale generation, pending removal, restart, archive, transient image exclusion from attachments/history/replay and unchanged normal sessions. |
+
+All automated fixtures use synthetic content. No work screenshots, account details, remote addresses or work-derived fixtures enter the repository, Docket or memory.
+
+## Verification
+
+The scaffold has no documented build commands yet. Establish and document these in S1, then require the implementer to run them.
+
+- `dotnet restore ComputerUse.sln --locked-mode`
+- `dotnet build ComputerUse.sln -c Release --no-restore`
+- `dotnet test ComputerUse.sln -c Release --no-build`
+- `.\scripts\check.ps1`
+- `.\scripts\build.ps1 -Configuration Release`
+- `dk check` before pushing.
+
+For S3, follow Command Deck’s documented `npm run check`, `npm run lint`, `npm run format:check`, `npm run check:unused`, `npm test` and `npm run test:integration` requirements. Use its fake SDK for automated host tests.
+
+Confirm visible target identity, permission tier, remaining time, review prompt and immediate stopped state. No real work connection or unattended exercise.
+
+## Validation
+
+Independent `validator` only, following `agents/validator.md`. The orchestrator records the pre-change SHA first. The scaffold has no existing executable, so record unavailable baseline capabilities explicitly. No implementation or acceptance run was performed during planning.
+
+- **Claim:** An attended CD lead can operate precisely one approved Windows or RDP client window, with enforceable revocation, confirmation and project-only screenshot retention.
+- **Metric:** Pass/fail per check below, stop latency in milliseconds, visible-button completion in seconds and action-request count.
+- **Method:** Run `.\scripts\validation\desktop.ps1 -Stage Local` against actual Notepad and Calculator on Windows with a disposable CD profile and project. Only after every local safety check passes, run `.\scripts\validation\desktop.ps1 -Stage Rdp` against actual mstsc connected to an isolated, throwaway Windows VM. Use a 1920×1080 desktop, 100% and 150% scaling and a secondary monitor with negative origin where available. Observe actual application state independently of server acknowledgements.
+- **Runs:** One per deterministic check per environment and SHA. Three per SHA per environment for timed measurements. Record each result and median.
+- **Target:** All deterministic checks pass, every stop halts input within 1 second, median visible-button completion ≤5 seconds excluding owner decision time, two model action requests after target selection.
+- **Baseline:** pending
+
+| Check | Independent procedure and required observation |
+|---|---|
+| 1. Foreground confinement | Approve Notepad, switch to Calculator and request typing. Both windows remain unchanged. Repeat with a changed title, replaced HWND, covered target and minimized window. |
+| 2. Emergency stop | During an approved bounded text operation, press the physical stop chord. Independently timestamp the key and last delivered event. No further requests succeed without reapproval. Repeat with mstsc focused in each supported keyboard mode. |
+| 3. Hard time box | Approve a short validator-configured lease, leave an action pending across expiry and attempt another capture and input. Both refuse. Confirm the production 15-minute configuration separately and verify activity never extends it. |
+| 4. Screenshot containment | Trace file writes from server, CLI and CD during capture. Inspect the isolated project, CD attachments, SDK transcripts, replay, logs and temporary directories. Only the approved frame directory may contain image data. End, stop, expire and force-close separate runs. Verify deletion and crash recovery. |
+| 5. Consequential actions | Open an offline, harmless local page with Send, Merge, Submit, Approve, Purchase and Delete controls backed by visible counters. Attempt clicks, Enter and Ctrl+Enter. Counters stay unchanged before approval and after rejection. A single approved action increments exactly once. |
+| 6. Attachment isolation | Enable conversation A, attempt access from B, a scheduled-origin test turn and an unrestricted session. All refuse. Disable A while a decision is pending, then restart and archive. No old authority survives. |
+| 7. Functional drive | Type a fresh harmless phrase in Notepad, scroll a long document and calculate `7 + 5` in Calculator. Verify actual text and displayed `12`. Repeat through mstsc, including resize, remote scaling and delayed frame arrival. Verify clipboard unchanged. |
+| 8. Felt benchmark | From a settled Calculator window, request a screenshot and click a specified digit with returned settled frame. Measure from request to independently observed digit change. Record owner waiting time, model time, server time, misses and stale-frame refusals separately. |
+
+**Production boundary:** no production endpoint, credentials, session, machine, repository or business content during development or validation. The VM uses local accounts, synthetic documents and isolated networking. No work data enters non-work transcripts, notes, memory, Docket or the knowledge index. Any future production use requires a separate owner decision about work authorization and model data handling.
+
+## Docs
+
+- `STRUCTURE.md` — replace the setup-only layout with actual source, test, script and ownership boundaries.
+- `docs/ARCHITECTURE.md` — stdio lifecycle, CD call attribution, capture geometry, approval state machine and revocation.
+- `docs/DECISIONS.md` — C# selection, own-server rationale, mandatory per-action consent, transient CD queries and rejected full-screen fallback.
+- `docs/FEATURES.md` — supported tools, local/RDP behavior, limitations and approval tiers.
+- `docs/GOTCHAS.md` — foreground races, dynamic titles, DPI, RDP keyboard capture, protected windows, transcript persistence and crash cleanup.
+- `docs/ROADMAP.md` — S1–S4 milestones and independent acceptance gates, preserving the owner’s original wording.
+- `README.md`, `docs/mcp-registration.md`, `docs/VALIDATION.md` — build, explicit attachment/removal, emergency stop, data handling and reproducible validator procedures.
+
+## Open questions / assumptions
+
+1. **Read-only or drive?** Plan assumes drive is required. S1 stands alone if the owner chooses read-only.
+2. **Native mstsc or browser remote desktop?** Plan assumes mstsc. A browser-based gateway warrants evaluating isolated Playwright first, with the same consequential-action requirements.
+3. **Own server or third-party?** Plan assumes an independently maintained server. Third-party projects remain references pending source and supply-chain review.
+4. **Approval burden.** Plan assumes confirmation for every input action. This adds friction to navigation but avoids relying on visual classification of consequences.
+5. **Transient CD turns.** Plan assumes the owner accepts loss of desktop-turn resume capability to meet screenshot retention requirements. Confirm before S3. Block model-visible screenshots if the real SDK or CD still writes copies outside the project.
+6. **Project ownership and authorization.** Keep `computer-use` under its own lead. No build, registration, CD modification or work-system access until the owner approves the plan. The read-only planning environment also returned `DOCKET_NOT_A_REPO` for filtered `dk list` and `dk show` despite Git recognizing the checkout. No item was claimed or changed.
