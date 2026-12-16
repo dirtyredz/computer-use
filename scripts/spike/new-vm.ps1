@@ -23,7 +23,7 @@ param(
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '_common.ps1')
 if ($Apply -and $DryRun) { throw 'Use either -Apply or -DryRun.' }
-if ($VmName -notlike 'cu-spike-*') { throw 'VmName must start with cu-spike-' }
+Assert-SpikeVmName $VmName
 $mode = if ($Apply) { 'APPLY' } else { 'DRY-RUN' }
 $argLine = "$(if ($Apply) { '-Apply ' })-VmName $VmName -MemGB $MemGB -Cpu $Cpu -DiskGB $DiskGB"
 

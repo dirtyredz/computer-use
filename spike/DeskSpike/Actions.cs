@@ -8,6 +8,9 @@ internal sealed class Actions(Session s, StopWatcher stop, bool autoConfirm, boo
     public Session S => s;
     public StopWatcher Stop => stop;
 
+    /// <summary>Handed to the input boundary, which re-runs it immediately before every SendInput batch.</summary>
+    public void Gate(Native.POINT? at) => Guard.Check(s, stop, at);
+
     /// <summary>E5 hook: mutate the target's state while the confirmed action is still pending.</summary>
     public Action? AfterConfirm { get; set; }
 
@@ -25,10 +28,10 @@ internal sealed class Actions(Session s, StopWatcher stop, bool autoConfirm, boo
     }
 
     /// <summary>Confirm, then (spike-only, opt-in) front the pinned target. Returns null when declined.</summary>
-    Dictionary<string, object?>? Begin(string action)
+    Dictionary<string, object?>? Begin(string action, string? promptOnly = null)
     {
         var r = new Dictionary<string, object?> { ["action"] = action, ["target"] = s.Kind };
-        if (!Guard.Confirm(s, action, autoConfirm, out var how)) { r["result"] = "declined"; return null; }
+        if (!Guard.Confirm(s, promptOnly ?? action, autoConfirm, out var how)) { r["result"] = "declined"; return null; }
         r["confirm"] = how;
         r["autoConfirmed"] = autoConfirm;
         if (front) r["frontedByHarness"] = Guard.BringToFront(s);
@@ -38,7 +41,8 @@ internal sealed class Actions(Session s, StopWatcher stop, bool autoConfirm, boo
 
     public Dictionary<string, object?> Type(string text, string mode, int delayMs, Action<int>? afterChar = null)
     {
-        var r = Begin($"type {mode} \"{text}\"") ?? new() { ["result"] = "declined" };
+        // The text itself is shown only in the interactive confirm prompt; evidence gets length + hash prefix.
+        var r = Begin($"type {mode} {Evidence.Describe(text)}", $"type {mode} \"{text}\"") ?? new() { ["result"] = "declined" };
         if (!r.ContainsKey("confirm")) return r;
         var hkl = Native.GetKeyboardLayout(Native.GetWindowThreadProcessId(s.Handle, out _));
         r["layout"] = $"0x{hkl.ToInt64():X}";
@@ -48,10 +52,9 @@ internal sealed class Actions(Session s, StopWatcher stop, bool autoConfirm, boo
         {
             foreach (var c in text)
             {
-                Guard.Check(s, stop);
                 var batch = mode == "unicode" ? Input.UnicodeBatch(c) : Input.ScanBatch(c, hkl)
                     ?? throw new Refusal($"char U+{(int)c:X4} has no plain scan-code mapping in layout {r["layout"]}");
-                var res = Input.SendBatch(batch);
+                var res = Input.SendBatch(Gate, batch);
                 sendMs.Add(res.Ms);
                 if (res.Inserted != res.Expected) throw new Refusal($"partial injection {res.Inserted}/{res.Expected} (UIPI or blocked); halted");
                 sent++;
@@ -75,8 +78,7 @@ internal sealed class Actions(Session s, StopWatcher stop, bool autoConfirm, boo
         try
         {
             var vks = chord.Split('+').Select(k => Vk.TryGetValue(k, out var v) ? v : k.Length == 1 ? (ushort)char.ToUpperInvariant(k[0]) : throw new Refusal($"unknown key '{k}'")).ToArray();
-            Guard.Check(s, stop);
-            var res = Input.Chord(vks);
+            var res = Input.Chord(Gate, vks);
             r["result"] = res.Inserted == res.Expected ? "ok" : $"partial {res.Inserted}/{res.Expected}";
         }
         catch (Refusal e) { r["result"] = "refused"; r["refusal"] = e.Message; }
@@ -102,10 +104,9 @@ internal sealed class Actions(Session s, StopWatcher stop, bool autoConfirm, boo
             };
             r["screenPoint"] = new { pt.X, pt.Y };
             var pre = Capture(s.Handle, watchMethod, "pre-click");
-            Guard.Check(s, stop, pt);
             Native.GetCursorPos(out var cursor);
             var t0 = Clock.Ms;
-            var res = Input.Click(pt.X, pt.Y);
+            var res = Input.Click(Gate, pt.X, pt.Y);
             r["actionAckMs"] = Math.Round(Clock.Ms - t0, 2);
             Thread.Sleep(30);
             Native.SetCursorPos(cursor.X, cursor.Y);

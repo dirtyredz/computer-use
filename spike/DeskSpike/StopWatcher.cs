@@ -5,12 +5,13 @@ namespace DeskSpike;
 /// <summary>
 /// Stop chord Ctrl+Alt+Shift+Backspace, watched two ways on one message-loop thread:
 /// RegisterHotKey (the plan's candidate) and a WH_KEYBOARD_LL hook (installed after mstsc, so it runs
-/// before mstsc's own hook). Never swallows keys; only the chord is recognised, nothing else is logged.
+/// before mstsc's own hook). Swallows only the chord's final key (see StopChord); nothing else is logged.
 /// </summary>
 internal sealed class StopWatcher : IDisposable
 {
     const int HotkeyId = 0x5301;
-    const uint VK_BACK = 0x08;
+    const uint VK_BACK = StopChord.VkBack;
+    readonly StopChord _chord = new();
 
     readonly Thread _thread;
     readonly ManualResetEventSlim _ready = new();
@@ -59,8 +60,14 @@ internal sealed class StopWatcher : IDisposable
         {
             var k = Marshal.PtrToStructure<Native.KBDLLHOOKSTRUCT>(l);
             var down = w == 0x100 || w == 0x104;
-            if (down && k.vkCode == VK_BACK && Held(0x11) && Held(0x12) && Held(0x10))
+            var d = _chord.Feed(k.vkCode, down, Held(0x11), Held(0x12), Held(0x10));
+            if (d.Trip)
+            {
                 Trip("LowLevelHook", (k.flags & Native.LLKHF_INJECTED) != 0);
+                // The guest already saw the modifier downs; release them so none stays stuck remotely.
+                Task.Run(() => Input.ReleaseStopModifiers());
+            }
+            if (d.Swallow) return 1;
         }
         return Native.CallNextHookEx(_hook, code, w, l);
     }

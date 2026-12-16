@@ -16,3 +16,7 @@ From the S0 spike (`docs/plans/s0-findings.md`), Windows 11 build 26300, 125% DP
 - **Unicode (VK_PACKET) bursts through mstsc corrupt letters d-n** (3 of 17 no-delay bursts turned some of `d`-`n` into space/digits). Prefer scan codes; pace Unicode.
 - **The mstsc unsigned-.rdp security warning ignores synthetic clicks**; `BM_CLICK` on its Connect button works.
 - **Guest focus is not kept across an mstsc reconnect.** Typing after reconnect went to no visible window; click the guest target from a fresh screenshot first.
+
+## S0 input boundary residuals (sign-off fixes)
+- `Input.Send` re-runs the foreground/pin gate immediately before every `SendInput` batch, but focus can still change in the microseconds between the gate and the injector. This race cannot be closed from user mode; the batch is atomic (down+up) so a late focus change costs one character, not a held key.
+- The low-level hook swallows the stop chord's final key (Backspace) so it never reaches an RDP guest, then injects Ctrl/Alt/Shift key-ups. The live swallow in RDP remote hook mode is a human check; the selftest only covers the decision logic (`StopChord`).

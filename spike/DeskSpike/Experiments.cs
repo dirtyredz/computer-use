@@ -43,9 +43,8 @@ internal static class Experiments
         var r = a.Type(text, mode, 60, n =>
         {
             if (n != chordAfter) return;
-            Guard.Check(a.S, a.Stop);
             chordAt = Clock.Ms;
-            chordRes = Input.Chord(0x11, 0x12, 0x10, 0x08);
+            chordRes = Input.Chord(a.Gate, 0x11, 0x12, 0x10, 0x08);
         });
         Thread.Sleep(300);
         return new

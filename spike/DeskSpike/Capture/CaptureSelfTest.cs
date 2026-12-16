@@ -59,6 +59,8 @@ internal static class CaptureSelfTest
         var calls = allCalls.Where(n => ForbiddenCalls.Contains(n)).ToList();
         Case("no-screen-capture-calls", calls.Count == 0, calls.Count == 0 ? "none" : string.Join(",", calls));
 
+        InputSelfTest.Run(Case);
+
         var passed = cases.All(c => (bool)c.GetType().GetProperty("pass")!.GetValue(c)!);
         return (passed, cases);
     }

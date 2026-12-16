@@ -23,7 +23,7 @@ param(
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '_common.ps1')
 if ($Apply -and $DryRun) { throw 'Use either -Apply or -DryRun.' }
-if ($VmName -notlike 'cu-spike-*') { throw 'VmName must start with cu-spike-' }
+Assert-SpikeVmName $VmName
 $mode = if ($Apply) { 'APPLY' } else { 'DRY-RUN' }
 $argLine = "$(if ($Apply) { '-Apply ' })$(if ($RemoveIso) { '-RemoveIso ' })-VmName $VmName"
 
@@ -62,8 +62,9 @@ try {
     else { Write-Log "other cu-spike VMs remain ($($others.Name -join ', ')); keeping shared unattend ISO and credentials" }
     if ($RemoveIso) { $targets += "$root\iso\win10-ent-eval.iso" }
     foreach ($t in $targets) {
-        if (-not (Test-Path $t)) { continue }
-        if ($Apply) { Remove-Item -Recurse -Force $t; Write-Log "deleted $t" } else { Write-Log "WOULD delete $t" }
+        Assert-InsideRoot $t $root
+        if (-not (Test-Path -LiteralPath $t)) { continue }
+        if ($Apply) { Remove-Item -Recurse -Force -LiteralPath $t; Write-Log "deleted $t" } else { Write-Log "WOULD delete $t" }
     }
     Write-Log 'OK'; exit 0
 } catch { Write-Log "FAILED: $_"; exit 1 }

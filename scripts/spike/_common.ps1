@@ -49,3 +49,15 @@ function Invoke-OnBuildHost([string]$ScriptName, [string]$ArgLine) {
     & ssh @sshOpt build-host "& '$($script:RemoteRoot)\scripts\$ScriptName' $ArgLine" | Out-Host
     $LASTEXITCODE
 }
+
+# One literal VM name only: no wildcards, separators or dots, so it can never address a path outside the spike root.
+function Assert-SpikeVmName([string]$Name) {
+    if ($Name -cnotmatch '^cu-spike-[A-Za-z0-9-]+$') { throw "VmName must match ^cu-spike-[A-Za-z0-9-]+`$ (got '$Name')" }
+}
+
+# Throws unless Path resolves to a location strictly inside Root.
+function Assert-InsideRoot([string]$Path, [string]$Root) {
+    $full = [IO.Path]::GetFullPath($Path)
+    $base = [IO.Path]::GetFullPath($Root).TrimEnd('\') + '\'
+    if (-not $full.StartsWith($base, [StringComparison]::OrdinalIgnoreCase)) { throw "refusing path outside ${base}: $full" }
+}

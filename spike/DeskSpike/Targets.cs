@@ -52,7 +52,15 @@ internal static class Targets
         while (Clock.Ms < deadline)
         {
             if (kind == "mstsc" && !accepted && proc != null) accepted = AcceptMstscWarning(proc.Id);
-            var found = Native.TopLevelWindows().FirstOrDefault(h => Native.IsWindowVisible(h) && match(h) && !before.Contains(h) && !Cloaked(h));
+            var fresh = Native.TopLevelWindows().Where(h => Native.IsWindowVisible(h) && match(h) && !before.Contains(h) && !Cloaked(h)).ToList();
+            var found = IntPtr.Zero;
+            if (kind == "mstsc")
+            {
+                // Pin only the window owned by the mstsc we started, titled for the .rdp's host; never "any new RDP window".
+                var cands = fresh.Select(h => { Native.GetWindowThreadProcessId(h, out var p); return (h, (int)p, Native.Text(h)); });
+                found = PickMstsc(cands, proc?.Id ?? -1, RdpHost(arg!));
+            }
+            else found = fresh.FirstOrDefault();
             if (found != IntPtr.Zero)
             {
                 Thread.Sleep(800); // let the first paint land
@@ -61,6 +69,25 @@ internal static class Targets
             Thread.Sleep(100);
         }
         throw new Refusal($"no new {kind} window appeared within 30 s");
+    }
+
+    /// <summary>"full address:s:host[:port]" from the .rdp file, or null when absent.</summary>
+    static string? RdpHost(string rdpFile)
+    {
+        var line = File.ReadLines(rdpFile).FirstOrDefault(l => l.StartsWith("full address:s:", StringComparison.OrdinalIgnoreCase));
+        var addr = line?["full address:s:".Length..].Trim();
+        return string.IsNullOrEmpty(addr) ? null : addr.Split(':')[0];
+    }
+
+    /// <summary>
+    /// The one mstsc window to pin: owned by the harness-started pid and (when the .rdp names a host) titled with it.
+    /// Returns Zero while none matches yet; throws when more than one does.
+    /// </summary>
+    internal static IntPtr PickMstsc(IEnumerable<(IntPtr Hwnd, int Pid, string Title)> windows, int ourPid, string? host)
+    {
+        var m = windows.Where(w => w.Pid == ourPid && (host == null || w.Title.Contains(host, StringComparison.OrdinalIgnoreCase))).ToList();
+        if (m.Count > 1) throw new Refusal($"{m.Count} mstsc windows match pid {ourPid}; refusing to guess which to pin");
+        return m.Count == 1 ? m[0].Hwnd : IntPtr.Zero;
     }
 
     /// <summary>
