@@ -8,7 +8,6 @@ namespace DeskControl;
 /// </summary>
 internal static class Input
 {
-    const ushort ScanLShift = 0x2A;
     /// <summary>Stamped into dwExtraInfo of every event we inject so the hooks can tell ours from other software's.</summary>
     internal static readonly nint Tag = 0x4B534544;
 
@@ -81,28 +80,11 @@ internal static class Input
         u = new Native.InputUnion { ki = new Native.KEYBDINPUT { wVk = vk, wScan = scan, dwFlags = flags, dwExtraInfo = Tag } },
     };
 
-    /// <summary>Text via hardware scan codes for the given layout. Null when the char cannot be typed that way.</summary>
-    public static Native.INPUT[]? ScanBatch(char c, IntPtr hkl)
-    {
-        var r = Native.VkKeyScanEx(c, hkl);
-        if (r == -1) return null;
-        var vk = (uint)(r & 0xFF);
-        var mods = (r >> 8) & 0xFF;
-        if ((mods & ~1) != 0) return null; // needs Ctrl/Alt: refuse rather than guess
-        var scan = (ushort)Native.MapVirtualKeyEx(vk, 0, hkl);
-        if (scan == 0) return null;
-        var list = new List<Native.INPUT>();
-        if ((mods & 1) != 0) list.Add(Key(0, ScanLShift, Native.KEYEVENTF_SCANCODE));
-        list.Add(Key(0, scan, Native.KEYEVENTF_SCANCODE));
-        list.Add(Key(0, scan, Native.KEYEVENTF_SCANCODE | Native.KEYEVENTF_KEYUP));
-        if ((mods & 1) != 0) list.Add(Key(0, ScanLShift, Native.KEYEVENTF_SCANCODE | Native.KEYEVENTF_KEYUP));
-        return [.. list];
-    }
-
-    public static Native.INPUT[] UnicodeBatch(char c) =>
+    /// <summary>One character (or surrogate pair) as Unicode events: all downs then all ups in one batch.</summary>
+    public static Native.INPUT[] UnicodeBatch(params char[] units) =>
     [
-        Key(0, c, Native.KEYEVENTF_UNICODE),
-        Key(0, c, Native.KEYEVENTF_UNICODE | Native.KEYEVENTF_KEYUP),
+        .. units.Select(u => Key(0, u, Native.KEYEVENTF_UNICODE)),
+        .. units.Select(u => Key(0, u, Native.KEYEVENTF_UNICODE | Native.KEYEVENTF_KEYUP)),
     ];
 
     public static void SendBatch(Action<Native.POINT?> gate, Native.INPUT[] batch) => Send(gate, batch);

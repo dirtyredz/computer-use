@@ -17,7 +17,7 @@ internal readonly record struct LockKeys(bool Caps, bool Num, bool Scroll)
     }
 }
 
-internal sealed record Typing(List<Native.INPUT[]> Batches, bool Unicode)
+internal sealed record Typing(List<Native.INPUT[]> Batches)
 {
     public static Native.INPUT[] Named(string name)
     {
@@ -37,29 +37,53 @@ internal sealed record Typing(List<Native.INPUT[]> Batches, bool Unicode)
             ? [Input.Key(0, 42, 8), down, up, Input.Key(0, 42, 10)] : [down, up];
     }
 
-    public static Typing Plan(string text, string newline, nint layout)
+    /// <summary>A key or a modifier chord (ctrl/alt/shift + key) as ONE batch: mods down in order, key down/up, mods up reversed.</summary>
+    public static Native.INPUT[] Chord(string spec)
+    {
+        var parts = spec.Split('+');
+        if (parts.Length == 1 && !IsVkKey(parts[0])) return Named(spec);
+        var mods = new List<ushort>();
+        foreach (var m in parts[..^1])
+        {
+            ushort vk = m.ToLowerInvariant() switch { "ctrl" => 0x11, "alt" => 0x12, "shift" => 0x10, _ => throw new Refusal("unsupported modifier (ctrl, alt, shift only)") };
+            if (mods.Contains(vk)) throw new Refusal("duplicate modifier");
+            mods.Add(vk);
+        }
+        var last = parts[^1];
+        Native.INPUT[] key;
+        if (IsVkKey(last))
+        {
+            var vk = VkOf(last);
+            key = [Input.Key(vk, 0, 0), Input.Key(vk, 0, Native.KEYEVENTF_KEYUP)];
+        }
+        else if (last.Equals("shift_enter", StringComparison.OrdinalIgnoreCase)) throw new Refusal("unsupported key");
+        else key = Named(last);
+        return [.. mods.Select(v => Input.Key(v, 0, 0)), .. key, .. Enumerable.Reverse(mods).Select(v => Input.Key(v, 0, Native.KEYEVENTF_KEYUP))];
+    }
+
+    static bool IsVkKey(string k) =>
+        k.Length == 1 && char.IsAsciiLetterOrDigit(k[0]) ||
+        k.Length is 2 or 3 && k[0] is 'f' or 'F' && k[1..].All(char.IsAsciiDigit) && int.Parse(k[1..]) is >= 1 and <= 12;
+
+    static ushort VkOf(string k) => k.Length == 1 ? char.ToUpperInvariant(k[0]) : (ushort)(0x6F + int.Parse(k[1..]));
+
+    /// <summary>Printable text goes out as Unicode (never as key chords, so apps cannot read it as shortcuts); newline and tab are keys.</summary>
+    public static Typing Plan(string text, string newline)
     {
         if (text.Length is 0 or > 4096 || newline is not ("shift_enter" or "enter"))
             throw new Refusal("invalid text length or newline");
         var result = new List<Native.INPUT[]>();
-        bool unicode = false;
         text = text.Replace("\r\n", "\n");
         for (int i = 0; i < text.Length; i++)
         {
             var c = text[i];
             if (c == '\n') { result.Add(Named(newline)); continue; }
+            if (c == '\t') { result.Add(Named("tab")); continue; }
             if (char.IsControl(c) || !Rune.TryGetRuneAt(text, i, out var rune))
                 throw new Refusal("invalid character");
-            if (rune.IsBmp && Input.ScanBatch(c, layout) is { } scan) result.Add(scan);
-            else
-            {
-                unicode = true;
-                var batch = Input.UnicodeBatch(c);
-                if (!rune.IsBmp) batch = [.. batch, .. Input.UnicodeBatch(text[++i])];
-                result.Add(batch);
-            }
+            result.Add(rune.IsBmp ? Input.UnicodeBatch(c) : Input.UnicodeBatch(c, text[++i]));
         }
-        return new(result, unicode);
+        return new(result);
     }
 
     public const int PaceMs = 15;

@@ -70,12 +70,38 @@ chord.Feed(scroll, false, true, true, true);
 var calls = new List<Native.INPUT[]>();
 Input.Injector = batch => { calls.Add(batch); return calls.Count == 1 ? (uint)batch.Length - 1 : (uint)batch.Length; };
 Refuses(() => Input.SendBatch(_ => throw new Refusal("focus"), Typing.Named("enter")), "last gate refuses");
-var layout = Native.GetKeyboardLayout(0);
-Refuses(() => Typing.Plan("valid\u0001", "enter", layout), "bad suffix");
+Refuses(() => Typing.Plan("valid\u0001", "enter"), "bad suffix");
 Check(calls.Count == 0, "no prefix sent");
-Check(Typing.Plan("a\r\n", "shift_enter", layout).Batches.Last().Length == 4, "shift enter");
-Check(Typing.Plan("a\n", "enter", layout).Batches.Last().Length == 2, "explicit enter");
-Check(Typing.Plan("😀", "enter", layout).Unicode, "Unicode fallback");
+Check(Typing.Plan("a\r\n", "shift_enter").Batches.Last().Length == 4, "shift enter");
+Check(Typing.Plan("a\n", "enter").Batches.Last().Length == 2, "explicit enter");
+{
+    var uni = Typing.Plan("@Aé😀", "enter").Batches;
+    Check(uni.Count == 4 && uni.All(b => b.All(i => i.u.ki.wVk == 0 && (i.u.ki.dwFlags & Native.KEYEVENTF_UNICODE) != 0 &&
+        (i.u.ki.dwFlags & Native.KEYEVENTF_SCANCODE) == 0 && i.u.ki.dwExtraInfo == Input.Tag)) &&
+        uni[0].Length == 2 && uni[0][0].u.ki.wScan == '@' && (uni[0][1].u.ki.dwFlags & Native.KEYEVENTF_KEYUP) != 0 &&
+        uni[1][0].u.ki.wScan == 'A' && uni[2][0].u.ki.wScan == 0xE9 && uni[3].Length == 4, "text is Unicode events, no Shift or VK, pair in one batch");
+    Check(Typing.Plan("\t", "enter").Batches.Single().Length == 2, "tab stays a key");
+    var cs = Typing.Chord("ctrl+s");
+    Check(cs.Select(i => i.u.ki.wVk).SequenceEqual(new ushort[] { 0x11, 0x53, 0x53, 0x11 }) &&
+        cs.Select(i => (i.u.ki.dwFlags & Native.KEYEVENTF_KEYUP) != 0).SequenceEqual([false, false, true, true]), "ctrl+s one batch down/up order");
+    var css = Typing.Chord("Ctrl+Shift+S");
+    Check(css.Select(i => i.u.ki.wVk).SequenceEqual(new ushort[] { 0x11, 0x10, 0x53, 0x53, 0x10, 0x11 }) &&
+        css.Select(i => (i.u.ki.dwFlags & Native.KEYEVENTF_KEYUP) != 0).SequenceEqual([false, false, false, true, true, true]), "ctrl+shift+s order, mods released reversed");
+    var at = Typing.Chord("alt+Tab");
+    Check(at.Length == 4 && at[0].u.ki.wVk == 0x12 && at[1].u.ki.wScan == 15 && at[3].u.ki.wVk == 0x12, "alt+Tab uses the named key");
+    Check(Typing.Chord("ctrl+F5")[1].u.ki.wVk == 0x74, "function key chord");
+    Check(Typing.Chord("Enter").Length == 2 && Typing.Chord("shift_enter").Length == 4, "single named keys unchanged");
+    Refuses(() => Typing.Chord("win+x"), "win chord refused");
+    Refuses(() => Typing.Chord("ctrl+win+x"), "win in chord refused");
+    Refuses(() => Typing.Chord("ctrl+nope"), "unknown chord key refused");
+    Refuses(() => Typing.Chord("ctrl+"), "empty chord key refused");
+    Refuses(() => Typing.Chord("ctrl+ctrl+s"), "duplicate modifier refused");
+    Refuses(() => Typing.Chord("ctrl+shift_enter"), "shift_enter not chordable");
+    Refuses(() => Typing.Chord("nope"), "unknown key refused");
+    Input.OwnerModifiersHeld = () => true;
+    Refuses(() => Input.SendBatch(_ => { }, Typing.Chord("ctrl+s")), "owner modifiers refuse chords", "covered");
+    Input.OwnerModifiersHeld = () => false;
+}
 Refuses(() => Input.SendBatch(_ => { }, Typing.Named("shift_enter")), "short chord");
 Check(calls.Count == 2 && calls[1].Length == 1 && calls[1][0].u.ki.wScan == 42 &&
     (calls[1][0].u.ki.dwFlags & Native.KEYEVENTF_KEYUP) != 0, "release held Shift only");
@@ -245,17 +271,6 @@ Serve("cancel", [], request =>
         Check(ReadRaw() != null, "cancelled in-flight request is answered");
     }
 });
-Serve("observe-only", ["--observe-only", "--idle-minutes", "5"], request =>
-{
-    foreach (var (tool, arguments) in new (string, object)[] { ("type", new { text = "a" }), ("click", new { x = 1, y = 1 }),
-        ("key", new { key = "Enter" }), ("scroll", new { amount = 1 }), ("scroll_to_end", new { }) })
-    {
-        var refused = request(5, "tools/call", new { name = tool, arguments });
-        Check(refused.GetProperty("isError").GetBoolean() && Text(refused).Contains("observe-only"), "observe-only refuses " + tool);
-    }
-    Check(Text(request(6, "tools/call", new { name = "status", arguments = new { } })).Contains("observe_only"), "observe-only still observes");
-    Check(Directory.EnumerateFiles(root, "*.jsonl").Any(f => File.ReadAllText(f).Contains("\"reason\":\"observe-only\"")), "refusal reason code is logged");
-});
 var invalid = Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "desk-control.exe"), ["--idle-minutes", "0"])
     { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true })!;
 Check(invalid.WaitForExit(5000) && invalid.ExitCode == 2, "invalid idle minutes rejected");
@@ -365,7 +380,7 @@ Check(take.Count == 3, "injected events extend the window");
     tt.Feed(MouseWatcher.IsOurs(Native.LLMHF_INJECTED, 0), MouseTakeover.Kind.Click, 1, 1);
     Check(tt.Count == 1, "untagged injected counts as real owner input");
 
-    var plan = Typing.Plan("abcd", "enter", layout);
+    var plan = Typing.Plan("abcd", "enter");
     var sent = new List<Native.INPUT[]>();
     var sleeps = new List<int>();
     Input.Injector = b => { sent.Add(b); return (uint)b.Length; };

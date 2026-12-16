@@ -103,7 +103,6 @@ internal sealed class Tools(FrameStore store, TimeSpan idle, bool observeOnly) :
                     : MapPoint(latest, screen, x.Value, y.Value);
                 void LogInput(string action) =>
                     store.Record(action, Environment.TickCount64 - started, "attempt", text, x, y, amount, session.Lease.Age);
-                var layout = Native.GetKeyboardLayout(Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out _));
 
                 switch (name)
                 {
@@ -151,11 +150,11 @@ internal sealed class Tools(FrameStore store, TimeSpan idle, bool observeOnly) :
                         break;
                     case "key":
                         LogInput(name);
-                        Input.SendBatch(Gate, Typing.Named(Str("key")!));
+                        Input.SendBatch(Gate, Typing.Chord(Str("key")!));
                         break;
                     case "type":
                         LockKeys.RequireCapsOff(args.TryGetProperty("allowCapsLock", out var caps) && caps.GetBoolean());
-                        var plan = Typing.Plan(text!, Str("newline") ?? "shift_enter", layout);
+                        var plan = Typing.Plan(text!, Str("newline") ?? "shift_enter");
                         LogInput(name);
                         plan.Send(Gate);
                         break;

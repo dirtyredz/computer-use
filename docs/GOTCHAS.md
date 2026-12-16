@@ -13,14 +13,14 @@ From the S0 spike (`docs/plans/s0-findings.md`), Windows 11 build 26300, 125% DP
 - **Topmost from a non-foreground process**: `Form.TopMost` / `SetWindowPos(HWND_TOPMOST)` report success but the style does not stick. Set `WS_EX_TOPMOST` in `CreateParams` at creation.
 - **A window in the harness's own process could not take foreground**; `AttachThreadInput` + `SetForegroundWindow` on another process's window worked.
 - **Console confirmation steals focus from the target.** After an interactive confirm the console is foreground, so the foreground check refuses. Re-front the target or use a non-activating review panel.
-- **Validate the whole text before typing.** Scan-code typing that refuses an unmappable char mid-string has already typed the prefix.
+- **Validate the whole text before typing.** Typing that refuses an invalid char mid-string has already typed the prefix.
 - **Minimizing a target hands foreground to some other (owner) window.** Never minimize targets in product code.
 - **WGC's first capture in a process costs 0.3-1.2 s** (D3D device creation); later one-shot captures cost 20-50 ms. The frame pool emits nothing for static content, so capture with a fresh session.
 - **Capture coordinates are physical pixels.** The process must be Per-Monitor-V2 aware (manifest) or rects and click points disagree at 125%.
 - **Full-screen capture captured the owner's desktop during S0.** The capture path is now HWND-only and enforced in code: `Capture/CaptureGate` refuses null/desktop/shell/wallpaper/taskbar/child/unpinned handles before any pixel is read, both capture methods call it first, there is no screen/monitor/rectangle capture API, and `DeskSpike selftest` (fast gate) proves the refusals plus the absence of screen-DC imports (`BitBlt`, `GetDC`, ...) and screen-capture calls (`CopyFromScreen`, `CreateForMonitor`, ...). The product must keep the same rule and test.
 - **mstsc in keyboard hook mode remote (`keyboardhook:i:1`) swallows hotkeys.** RegisterHotKey never fires; only a low-level keyboard hook installed after mstsc sees the stop chord, and the chord is still forwarded to the guest unless the hook swallows it (Ctrl+Alt+Shift+Backspace deleted a word in guest Notepad).
 - **PrintWindow on mstsc can return a frame from before the last input** (the remote had not repainted yet). Wait for the frame to settle before reading results.
-- **Unicode (VK_PACKET) bursts through mstsc corrupt letters d-n** (3 of 17 no-delay bursts turned some of `d`-`n` into space/digits). Prefer scan codes; pace Unicode.
+- **Unicode (VK_PACKET) bursts through mstsc corrupt letters d-n** (3 of 17 no-delay bursts turned some of `d`-`n` into space/digits). Pacing (one char per batch, 15 ms) is why `type` sends Unicode.
 - **The mstsc unsigned-.rdp security warning ignores synthetic clicks**; `BM_CLICK` on its Connect button works.
 - **Guest focus is not kept across an mstsc reconnect.** Typing after reconnect went to no visible window; click the guest target from a fresh screenshot first.
 
