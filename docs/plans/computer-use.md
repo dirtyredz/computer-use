@@ -285,3 +285,8 @@ Standalone .NET 8 stdio MCP `desk-control`, no CD integration code. Tools: `scre
 - `status` reports caps/num/scroll lock; `type` refuses with CapsLock on unless `allowCapsLock:true`.
 - Kept: HWND-only capture, glow (hidden when stopped; frames purged on stop), redacted log, focus check per input batch, release-on-short-delivery, target_state.
 - Live checks for the observe-only run: pick by click on Windows App, glow, ScrollLock chord swallow/stop with Windows App focused, lock-key reporting.
+
+## Owner ruling 2026-12-16 (verbatim, relayed by Skippy) - FULL abilities, mouse-takeover stop
+| # | Owner's words (verbatim) | Effect | Status |
+|---|---|---|---|
+| 7 | "thats a terrible approach give it full abilities and i dont like keyboard short cut, codex does it by if i repeatadle take the mouse away from what its doing it disables" | (1) Drop observe-only as the first-run mode: the production registration has full input abilities (no `--observe-only`; the flag remains as an option). (2) The stop mechanism is **mouse takeover**: real (non-injected) mouse input from the owner while the agent is acting, repeated, disables control (the agent sees "owner took over"; `pick_target` resumes). The keyboard chord is demoted to a silent fallback; the on-screen Stop button stays. Design: WH_MOUSE_LL hook; `LLMHF_INJECTED` marks our own SendInput events, anything without it during an agent action window (batch start to ~1.2 s after the last injected event) with real movement >= 12 px or any real click/wheel counts as one takeover; 2 takeovers within 10 s end control (first one pauses the in-flight action and returns 'owner interference, retry or stop'). Idle mouse movement between agent actions is NOT interference. | kept |
