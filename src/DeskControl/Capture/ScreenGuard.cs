@@ -8,6 +8,12 @@ namespace DeskControl.Capture;
 
 internal static class ScreenGuard
 {
+    public static bool NewText(string previous, string current, string text)
+    {
+        int Occurrences(string value) => value.Split(text, StringSplitOptions.None).Length - 1;
+        return text.Length > 0 && Occurrences(current) > Occurrences(previous);
+    }
+
     public static void Inspect(string text)
     {
         string[] disconnect = ["disconnected", "reconnecting", "connection was lost", "connection has ended", "connection lost"];

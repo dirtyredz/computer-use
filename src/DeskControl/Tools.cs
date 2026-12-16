@@ -10,6 +10,7 @@ internal sealed class Tools(FrameStore store, HashSet<string> targets, Cancellat
     Frame? latest;
     byte[]? lastPixels;
     bool clicked;
+    int focusGeneration;
     volatile bool ended;
     volatile bool cleanupFailed;
 
@@ -73,9 +74,20 @@ internal sealed class Tools(FrameStore store, HashSet<string> targets, Cancellat
                 int timeout = Int("timeout") ?? 4000;
                 if (timeout is < 250 or > 15000) throw new Refusal("invalid timeout");
                 using var before = Sample.Settled(pin, timeout);
+                if (focusGeneration != pin.FocusGeneration)
+                {
+                    clicked = false;
+                    latest = null;
+                    lastPixels = null;
+                    focusGeneration = pin.FocusGeneration;
+                }
                 var geo = before.Geometry;
                 var layout = pin.Layout;
-                void Gate(Native.POINT? at) => pin.BeforeBatch(geo, layout, at);
+                void Gate(Native.POINT? at)
+                {
+                    if (focusGeneration != pin.FocusGeneration) throw new Refusal("focus changed", "covered");
+                    pin.BeforeBatch(geo, layout, at);
+                }
                 void Publish(Sample shot)
                 {
                     Rectangle? crop = args.TryGetProperty("region", out var r) ? new Rectangle(r.GetProperty("x").GetInt32(),
@@ -155,6 +167,8 @@ internal sealed class Tools(FrameStore store, HashSet<string> targets, Cancellat
                             break;
                         }
                         var plan = Typing.Plan(text!, Str("newline") ?? "shift_enter", layout);
+                        var previousText = !plan.Unicode || pin.Remote ? before.Readback :
+                            ScreenGuard.Read(before.Pixels, before.Image.Size);
                         LogInput(name);
                         foreach (var batch in plan.Batches)
                         {
@@ -166,7 +180,7 @@ internal sealed class Tools(FrameStore store, HashSet<string> targets, Cancellat
                             Thread.Sleep(260);
                             using var check = Sample.Settled(pin, readText: true, expected: geo);
                             Publish(check);
-                            var verified = check.Readback.Contains(text!, StringComparison.Ordinal) &&
+                            var verified = ScreenGuard.NewText(previousText, check.Readback, text!) &&
                                 !ScreenGuard.Stable(before.Pixels, check.Pixels);
                             fields["unicode_verified"] = verified;
                             if (!verified) error = "Unicode unconfirmed. Inspect frame before continuing. Do not retry blindly.";

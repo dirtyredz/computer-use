@@ -34,12 +34,9 @@ internal static partial class Native
     public const uint MOUSEEVENTF_MOVE = 0x1, MOUSEEVENTF_LEFTDOWN = 0x2, MOUSEEVENTF_LEFTUP = 0x4, MOUSEEVENTF_ABSOLUTE = 0x8000, MOUSEEVENTF_VIRTUALDESK = 0x4000;
     public const int SM_XVIRTUALSCREEN = 76, SM_YVIRTUALSCREEN = 77, SM_CXVIRTUALSCREEN = 78, SM_CYVIRTUALSCREEN = 79;
     public const uint MOD_ALT = 1, MOD_CONTROL = 2, MOD_SHIFT = 4, MOD_NOREPEAT = 0x4000;
-    public const uint WM_HOTKEY = 0x312, WM_QUIT = 0x12, WM_CLOSE = 0x10, BM_CLICK = 0xF5;
+    public const uint WM_HOTKEY = 0x312, WM_QUIT = 0x12;
     public const int WH_KEYBOARD_LL = 13;
-    public const uint LLKHF_INJECTED = 0x10;
     public const uint GA_ROOT = 2;
-    public const int SW_SHOWNOACTIVATE = 4, SW_MINIMIZE = 6, SW_RESTORE = 9;
-    public const uint PW_RENDERFULLCONTENT = 2;
     public const int DWMWA_EXTENDED_FRAME_BOUNDS = 9, DWMWA_CLOAKED = 14;
 
     public delegate IntPtr LowLevelKeyboardProc(int nCode, IntPtr wParam, IntPtr lParam);
@@ -93,16 +90,17 @@ internal static partial class Native
 
     public static RECT ClientScreenRect(IntPtr h)
     {
-        GetClientRect(h, out var c);
         var p = new POINT();
-        ClientToScreen(h, ref p);
+        if (!GetClientRect(h, out var c) || !ClientToScreen(h, ref p))
+            throw new Refusal("unknown client coordinates");
         return new RECT { Left = p.X, Top = p.Y, Right = p.X + c.Width, Bottom = p.Y + c.Height };
     }
 
     public static List<IntPtr> TopLevelWindows()
     {
         var list = new List<IntPtr>();
-        EnumWindows((h, _) => { list.Add(h); return true; }, IntPtr.Zero);
+        if (!EnumWindows((h, _) => { list.Add(h); return true; }, IntPtr.Zero))
+            throw new Refusal("cannot enumerate windows");
         return list;
     }
 

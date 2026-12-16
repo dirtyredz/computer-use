@@ -22,16 +22,23 @@ internal static class Input
     static void Send(Action<Native.POINT?> gate, Native.INPUT[] batch, Native.POINT? at = null)
     {
         gate(at);
-
         var n = Injector(batch);
-
         if (n < batch.Length)
         {
             var undo = ReleasesFor(batch.Take((int)n));
-            if (undo.Length > 0) Injector(undo);
+            Release(undo);
             throw new Refusal("short delivery");
         }
+    }
 
+    // Only the outstanding releases may be retried, never the original input.
+    static void Release(Native.INPUT[] outstanding)
+    {
+        for (int i = 0; i < 3 && outstanding.Length != 0; i++)
+        {
+            int sent = (int)Injector(outstanding);
+            outstanding = outstanding[sent..];
+        }
     }
 
     /// <summary>Key-ups / button-ups for every down in the inserted prefix whose up was not inserted.</summary>
@@ -94,7 +101,7 @@ internal static class Input
 
     /// <summary>Key-ups for Ctrl/Alt/Shift after the stop chord. Release-only, so deliberately ungated.</summary>
     public static void ReleaseStopModifiers() =>
-        Injector([.. new ushort[] { 0x10, 0x12, 0x11 }.Select(vk => Key(vk, (ushort)Native.MapVirtualKeyEx(vk, 0, Native.GetKeyboardLayout(0)), Native.KEYEVENTF_KEYUP))]);
+        Release([.. new ushort[] { 0x10, 0x12, 0x11 }.Select(vk => Key(vk, (ushort)Native.MapVirtualKeyEx(vk, 0, Native.GetKeyboardLayout(0)), Native.KEYEVENTF_KEYUP))]);
 
     /// <summary>Left click at a physical screen point using absolute virtual-desktop coordinates.</summary>
     public static void Pointer(Action<Native.POINT?> gate, int x, int y, int wheel = 0)

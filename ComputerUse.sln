@@ -1,0 +1,22 @@
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DeskControl", "src\DeskControl\DeskControl.csproj", "{15F67933-6BB1-4942-BE62-AAB91D38E776}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DeskControl.Tests", "test\DeskControl.Tests\DeskControl.Tests.csproj", "{F4E5D436-6351-4E9B-8625-CF499189EEC3}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{15F67933-6BB1-4942-BE62-AAB91D38E776}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{15F67933-6BB1-4942-BE62-AAB91D38E776}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{15F67933-6BB1-4942-BE62-AAB91D38E776}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{15F67933-6BB1-4942-BE62-AAB91D38E776}.Release|Any CPU.Build.0 = Release|Any CPU
+		{F4E5D436-6351-4E9B-8625-CF499189EEC3}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{F4E5D436-6351-4E9B-8625-CF499189EEC3}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{F4E5D436-6351-4E9B-8625-CF499189EEC3}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{F4E5D436-6351-4E9B-8625-CF499189EEC3}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+EndGlobal

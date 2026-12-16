@@ -9,6 +9,11 @@ internal sealed class Glow : PassiveForm
     readonly System.Windows.Forms.Timer timer = new() { Interval = 32 };
     readonly TargetPin pin;
     readonly OwnerUi ui;
+    readonly PassiveForm stopButton = new()
+    {
+        FormBorderStyle = FormBorderStyle.None, ShowInTaskbar = false,
+        StartPosition = FormStartPosition.Manual, Bounds = new(0, 0, 90, 28)
+    };
     readonly Bitmap halo = Halo();
     Point? last;
     long motion;
@@ -26,9 +31,14 @@ internal sealed class Glow : PassiveForm
         Bounds = new(-500, -500, 160, 160);
         pin.GlowHandle = Handle;
         if (!SetWindowDisplayAffinity(Handle, 0x11)) throw new Refusal("capture exclusion failed");
+        var stop = new Button { Dock = DockStyle.Fill, Text = "Stop", BackColor = Color.FromArgb(255, 138, 51) };
+        stop.Click += (_, _) => pin.Lease.Stop();
+        stopButton.Controls.Add(stop);
+        pin.StopHandle = stopButton.Handle;
+        if (!SetWindowDisplayAffinity(pin.StopHandle, 0x11)) throw new Refusal("capture exclusion failed");
         timer.Tick += (_, _) => RefreshGlow();
-        Shown += (_, _) => { RefreshGlow(); timer.Start(); };
-        FormClosed += (_, _) => { timer.Dispose(); halo.Dispose(); };
+        Shown += (_, _) => { stopButton.Show(this); timer.Start(); RefreshGlow(); };
+        FormClosed += (_, _) => { timer.Dispose(); halo.Dispose(); stopButton.Dispose(); };
     }
 
     protected override CreateParams CreateParams
@@ -66,7 +76,7 @@ internal sealed class Glow : PassiveForm
         try
         {
             pin.Lease.Require();
-            TargetPin.Desktop();
+            pin.MonitorWindow();
             if (!Native.GetCursorPos(out var p)) throw new Refusal("no cursor");
             var pos = new Point(p.X, p.Y);
             long now = Environment.TickCount64;
@@ -87,7 +97,7 @@ internal sealed class Glow : PassiveForm
                 g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
                 g.TranslateTransform(Center, Center);
                 if (moving) { g.RotateTransform(angle); g.TranslateTransform(-12, 0); g.ScaleTransform(1.42f, .88f); }
-                g.DrawImageUnscaled(halo, -56, -56);
+                g.DrawImage(halo, -56, -56, 112, 112);
                 g.ResetTransform();
                 if (pulse < 1)
                 {

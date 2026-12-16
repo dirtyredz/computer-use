@@ -59,7 +59,31 @@ internal sealed class TargetPin(Window picked, Lease lease)
     public bool Remote => picked.Content.Name is "mstsc" or "msrdc" or "windowsapp" or "rdclient.windows";
     public Lease Lease => lease;
     public nint Layout => Native.GetKeyboardLayout(Native.GetWindowThreadProcessId(Handle, out _));
-    public nint GlowHandle;
+    public nint GlowHandle, StopHandle;
+    int focusGeneration;
+    public int FocusGeneration => Volatile.Read(ref focusGeneration);
+
+    public void MonitorWindow()
+    {
+        Desktop();
+        if (!Native.IsWindow(Handle)) throw new Refusal("target closed");
+        var fg = Native.GetForegroundWindow();
+        if (fg != Handle || Native.IsIconic(Handle)) Interlocked.Increment(ref focusGeneration);
+        CheckDialog(fg);
+    }
+
+    void CheckDialog(nint fg)
+    {
+        if (!Remote) return;
+        ScreenGuard.Inspect(Native.Text(Handle));
+        if (fg == Handle) return;
+        Native.GetWindowThreadProcessId(fg, out var pid);
+        if (pid == picked.Owner.Pid || Native.GetWindow(fg, 4) == Handle)
+        {
+            ScreenGuard.Inspect(Native.Text(fg));
+            throw new Refusal("session dialog", "disconnected");
+        }
+    }
 
     public static void Desktop()
     {
@@ -75,16 +99,7 @@ internal sealed class TargetPin(Window picked, Lease lease)
         try
         {
             var fg = Native.GetForegroundWindow();
-            if (Remote)
-            {
-                ScreenGuard.Inspect(Native.Text(Handle));
-                if (fg != Handle)
-                {
-                    Native.GetWindowThreadProcessId(fg, out var pid);
-                    if (pid == picked.Owner.Pid || Native.GetWindow(fg, 4) == Handle)
-                        throw new Refusal("session dialog", "disconnected");
-                }
-            }
+            CheckDialog(fg);
             picked.Require(Window.Read(Handle), Native.IsIconic(Handle), Native.IsWindowVisible(Handle), fg == Handle);
             var geo = Geometry.Read(Handle);
             if (expected != null && geo != expected) throw new Refusal("geometry changed", "covered");
@@ -96,7 +111,7 @@ internal sealed class TargetPin(Window picked, Lease lease)
             if (!windows.Contains(Handle)) throw new Refusal("missing window");
             foreach (var h in windows.TakeWhile(h => h != Handle))
             {
-                if (h == GlowHandle || !Native.IsWindowVisible(h) || Native.IsIconic(h)) continue;
+                if (h == GlowHandle || h == StopHandle || !Native.IsWindowVisible(h) || Native.IsIconic(h)) continue;
                 if (Native.DwmGetWindowAttribute(h, Native.DWMWA_CLOAKED, out int hidden, 4) == 0 && hidden != 0) continue;
                 if (r.IntersectsWith(Geometry.Rect(Native.FrameBounds(h))))
                     throw new Refusal("overlapping window", "covered");

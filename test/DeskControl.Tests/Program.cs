@@ -58,6 +58,8 @@ Refuses(() => Frame.Create(geo, new(int.MaxValue, 0, 3, 5), 1), "crop overflow")
 Refuses(() => ScreenGuard.Inspect("Reconnecting..."), "disconnected", "disconnected");
 Refuses(() => ScreenGuard.Inspect("Verify your identity"), "MFA", "locked");
 Check(ScreenGuard.Blank(new byte[1024]), "blank pixels");
+Check(!ScreenGuard.NewText("é", "é updated", "é"), "pre-existing Unicode does not verify");
+Check(ScreenGuard.NewText("é", "é é", "é"), "new Unicode occurrence");
 var changed = new byte[1024];
 changed.AsSpan(0, 300).Fill(1);
 Check(!ScreenGuard.Blank(changed) && !ScreenGuard.Stable(new byte[1024], changed), "unstable pixels");
@@ -84,6 +86,16 @@ Check(calls.Count == 2 && calls[1].Length == 1 && calls[1][0].u.ki.wScan == 42 &
 calls.Clear();
 Refuses(() => Input.Pointer(_ => { }, 1, 1), "short click");
 Check(calls.Count == 2 && (calls[1][0].u.mi.dwFlags & Native.MOUSEEVENTF_LEFTUP) != 0, "release button");
+calls.Clear();
+Input.Injector = batch => { calls.Add(batch); return 1; };
+Input.ReleaseStopModifiers();
+Check(calls.Select(c => c.Length).SequenceEqual([3, 2, 1]) &&
+    calls.SelectMany(c => c).All(i => (i.u.ki.dwFlags & Native.KEYEVENTF_KEYUP) != 0), "retry outstanding releases only");
+calls.Clear();
+Input.Injector = batch => { calls.Add(batch); return (uint)batch.Length; };
+Input.Pointer(_ => { }, 10, 11, 3);
+Check(calls.Single().Length == 2 && (calls[0][0].u.mi.dwFlags & 1) != 0 &&
+    (calls[0][1].u.mi.dwFlags & 0x800) != 0 && (int)calls[0][1].u.mi.mouseData == -360, "park then wheel down");
 
 foreach (var h in new nint[] { 0, Native.GetDesktopWindow(), Native.GetShellWindow(), Native.FindWindow("Shell_TrayWnd", null) })
 {
