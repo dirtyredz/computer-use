@@ -208,7 +208,7 @@ No build, deployment, registration, remote connection or live test was performed
 - Method: Independent `validator` runs A1–A3 on build-host with the owner present and a fresh opted-in RimWorld lead. First record the pre-change availability of the remote MCP route. On the candidate SHA, observe an agent-selected Calculator digit change from both endpoints. In separate runs exercise the Stop pill, two qualifying mouse grabs, RDP disconnect and SSH termination, attempting a follow-up action after each. Check frame cleanup and a fresh explicit restart. Finally observe the lead exercising the selected real mod scenario and compare its reported outcome against the RDP view. Use no scripted gameplay.
 - Runs: One per SHA for each deterministic pass/fail scenario, with independent host launches for terminal-stop cases.
 - Target: All applicable remote desktop and handoff checks pass. Each Calculator click changes the intended display exactly once. No control resumes after terminal revocation without a new launch. The mod report agrees with independently observed game behavior, including when the mod itself fails.
-- Baseline: pending
+- Baseline: pre-change SHA 1b26f93 has no HTTP mode, so the remote route does not exist (unavailable by construction; no measurement possible). Post-apply: the build-host Calculator/Stop//stop checks above run by the validator after the build-host-mcp spike + launcher; this slice is not "done" until that reports. Slice-level evidence: 167 checks incl. real HTTP child (401/initialize/screenshot//stop exit 0).
 
 ## Docs
 
