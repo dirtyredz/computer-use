@@ -64,7 +64,7 @@ internal sealed class Tools(FrameStore store, TimeSpan idle, bool observeOnly) :
             {
                 cancellation.ThrowIfCancellationRequested();
                 if (ended) throw new Refusal("session ended") { Code = "ended" };
-                ui ??= new OwnerUi(() => cleanup.Run(store.Purge));
+                ui ??= new OwnerUi(() => cleanup.Run(store.Purge), store.Root);
                 if (!ui.Alive) throw new Refusal("owner UI stopped, no input until restart", "lost") { Code = "ui:dead" };
                 if (StickyOwnerStop && Current is { OwnerStopped: true }) throw new Refusal("owner stopped control; do not start another session until the owner re-enables it", "lost") { Code = "owner:stopped" };
                 var session = ui.Begin(() => new Lease(() => Environment.TickCount64, (long)idle.TotalMilliseconds));
