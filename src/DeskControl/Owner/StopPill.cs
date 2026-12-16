@@ -69,16 +69,39 @@ internal sealed class StopPill : LayeredForm
         };
     }
 
-    const int WM_NCHITTEST = 0x84, HTCLIENT = 1, HTTRANSPARENT = -1;
+    const int GWL_EXSTYLE = -20;
+    const nint WS_EX_TRANSPARENT = 0x20;
 
-    /// <summary>While the agent injects input the pill is click-through, so its own clicks reach the app underneath.</summary>
-    internal static int NcHit(bool agentInjecting) => agentInjecting ? HTTRANSPARENT : HTCLIENT;
-
-    protected override void WndProc(ref Message m)
+    /// <summary>
+    /// While the agent injects input the pill gets WS_EX_TRANSPARENT so the system hit test skips it for every process
+    /// (HTTRANSPARENT only passes clicks to windows of the same thread). Callable from any thread; the style change is
+    /// delivered synchronously to the pill thread, which must never wait on the caller.
+    /// </summary>
+    public void SetClickThrough(bool on)
     {
-        if (m.Msg == WM_NCHITTEST && Input.Injecting) { m.Result = NcHit(true); return; }
-        base.WndProc(ref m);
+        var hwnd = Volatile.Read(ref handle);
+        if (hwnd == 0) return;
+        var style = GetWindowLongPtr(hwnd, GWL_EXSTYLE);
+        var next = on ? style | WS_EX_TRANSPARENT : style & ~WS_EX_TRANSPARENT;
+        if (next != style) SetWindowLongPtr(hwnd, GWL_EXSTYLE, next);
     }
+
+    nint handle;
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        Volatile.Write(ref handle, Handle);
+    }
+
+    protected override void OnHandleDestroyed(EventArgs e)
+    {
+        Volatile.Write(ref handle, 0);
+        base.OnHandleDestroyed(e);
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] static extern nint GetWindowLongPtr(nint h, int index);
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] static extern nint SetWindowLongPtr(nint h, int index, nint value);
 
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern nint GetMessageExtraInfo();
 

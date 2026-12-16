@@ -2,7 +2,7 @@
 
 ## Desk Control S1
 
-The whole screen (all monitors). No window is picked: the first tool call starts control and any call after a stop starts a new session. Control ends after 30 idle minutes (`--idle-minutes N`, 1-1440); every action resets the timer. No per-action confirms. Every tool returns `target_state` and `idle_remaining_s`.
+The whole screen (all monitors). No window is picked: the first tool call starts control and any call after a stop starts a new session. Control releases itself after 60 idle seconds (`Lease.IdleReleaseSeconds`; `--idle-seconds N`, 1-86400): the Stop pill and glow go away and the next call starts a fresh session. Every tool call, and every input batch inside one, resets the timer. The agent should call `release` when its run is done. No per-action confirms. Every tool returns `target_state` and `idle_remaining_s`.
 
 - `--observe-only` refuses every input tool (`type`, `click`, `key`, `scroll`, `scroll_to_end`); picking, screenshots, waits and status still work. Optional; not the first-run default.
 - Stop by mouse takeover: a real (non-injected) click, wheel or 12+ px move during an agent action window abandons that action ("owner interference"); a second within 10 s ends control. `interference_count` in every result. The on-screen Stop button stays; Ctrl+Alt+Shift+Scroll Lock is a silent fallback. Constants live in `Owner/MouseTakeover.cs`.
@@ -10,10 +10,10 @@ The whole screen (all monitors). No window is picked: the first tool call starts
 - `click(frame_id,x,y)` uses the latest matching frame for up to 30 seconds. Request another after input or a window change.
 - `scroll(amount)` uses signed wheel notches, positive down. `scroll_to_end` stops on unchanged pixels or after 20 steps. Both return a settled frame. Default parking is the client center. Pass frame_id, x and y together to select safe content.
 - `type(text,newline)` accepts up to 4096 UTF-16 units and defaults to `shift_enter`. Use `enter` only where it inserts a line. Use a separate `key` call for Enter/send. Review the returned frame for Unicode. Refused while CapsLock is on (an RDP guest follows host lock keys and would type inverted case) unless `allowCapsLock:true`.
-- `wait_settled(timeout)` accepts 250–15000 ms. `status` probes the target and reports `caps_lock`, `num_lock`, `scroll_lock` and `observe_only`. `end` revokes control and removes frames.
+- `wait_settled(timeout)` accepts 250–15000 ms. `status` probes the target and reports `caps_lock`, `num_lock`, `scroll_lock` and `observe_only`. `release` (and its alias `end`) revokes control and removes frames. `key` accepts single punctuation characters that need no Shift on the current layout (`/`, backtick, ...) as scan codes, also as the last chord key (`shift+/`).
 - The pointer glows and shows a ring on click. The idle countdown appears only in tool results.
 - Grab the mouse twice or click anywhere on the **Agent active | Stop** capsule at the top center of the primary monitor. Stopping hides the capsule and glow and deletes session frames. The next tool call resumes control.
 
 ## build-host / HTTP mode
 
-`--http <port> --token-file <path>` serves the same tools over loopback HTTP (`POST /mcp`, bearer token, `POST /stop`). Once the owner stops a session, HTTP mode refuses new sessions until restart (idle expiry and `end` still restart). See README "build-host / HTTP mode".
+`--http <port> --token-file <path>` serves the same tools over loopback HTTP (`POST /mcp`, bearer token, `POST /stop`). Once the owner stops a session, HTTP mode refuses new sessions until restart (idle release, `release` and `end` still restart). See README "build-host / HTTP mode".

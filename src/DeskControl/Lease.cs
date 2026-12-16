@@ -7,9 +7,11 @@ internal sealed class Refusal(string message, string state = "lost") : Exception
     public string? Code { get; init; }
 }
 
-/// <summary>Control of one picked target. Ends on stop, lock or after idleMs without an action; Touch renews it.</summary>
+/// <summary>Control of one picked target. Ends on stop, lock or after idleMs without an action (default IdleReleaseSeconds); Touch renews it.</summary>
 internal sealed class Lease(Func<long> now, long idleMs)
 {
+    /// <summary>The agent is assumed done when it makes no tool call for this long; control is released so the pill and glow go away.</summary>
+    public const int IdleReleaseSeconds = 60;
     public const string IdleTimeout = "idle timeout";
     public const string StoppedByButton = "stopped:button";
     public const string OwnerTakeover = "stopped:takeover";

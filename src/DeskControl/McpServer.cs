@@ -55,7 +55,7 @@ internal sealed class McpServer(Tools tools, Action<string>? writeLate = null)
             var arguments = parameters.TryGetProperty("arguments", out var a) ? a : JsonSerializer.SerializeToElement(new { });
             if (!pending.IsCompleted)
             {
-                if (name == "end") { CancelInFlight(); pending.GetAwaiter().GetResult(); }
+                if (name is "end" or "release") { CancelInFlight(); pending.GetAwaiter().GetResult(); }
                 else return Done(Reply(id, Tools.Result("lost", "busy")));
             }
             var request = new CancellationTokenSource();

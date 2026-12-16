@@ -22,22 +22,24 @@ void Refuses(Action attempt, string test, string? state = null)
 }
 
 long time = 1000;
-var lease = new Lease(() => time, 1_800_000);
-time += 1_799_999;
+const long idleMs = Lease.IdleReleaseSeconds * 1000L;
+Check(Lease.IdleReleaseSeconds == 60, "idle release is 60 seconds");
+var lease = new Lease(() => time, idleMs);
+time += idleMs - 1;
 lease.Require();
 lease.Touch();
-time += 1_799_999;
-Check(lease.Reason == null, "action renews the full 30 minute idle period");
+time += idleMs - 1;
+Check(lease.Reason == null, "action renews the full idle period");
 time++;
 Refuses(lease.Require, "idle expiry");
 Check(lease.Reason == Lease.IdleTimeout, "idle reason");
 lease.Touch();
 Refuses(lease.Require, "expired lease is not revived");
-var stopped = new Lease(() => time, 1_800_000);
+var stopped = new Lease(() => time, idleMs);
 stopped.Stop("locked");
 stopped.Stop();
 Refuses(stopped.Require, "first revocation wins", "locked");
-lease = new Lease(() => time, 1_800_000);
+lease = new Lease(() => time, idleMs);
 
 var screen = new Rectangle(-1920, 0, 3840, 1080);
 var region = Frame.Create(screen, new(100, 100, 400, 200), 1);
@@ -92,14 +94,18 @@ Check(stopClicks == 2, "a normal owner click still stops once");
     bool duringBatch = false;
     bool duringHold = false;
     Input.Sleep = _ => duringHold = Input.Injecting;
-    Input.Injector = b => { duringBatch = Input.Injecting; return (uint)b.Length; };
-    Check(!Input.Injecting && StopPill.NcHit(Input.Injecting) == 1, "pill is hit-testable before any agent input");
+    int throughCalls = 0;
+    bool throughBeforeInject = false;
+    Input.ClickThrough = () => throughCalls++;
+    Input.Injector = b => { duringBatch = Input.Injecting; throughBeforeInject = throughCalls > 0; return (uint)b.Length; };
+    Check(!Input.Injecting, "pill is hit-testable before any agent input");
     Input.Pointer(_ => { }, 10, 10);
-    Check(duringBatch && duringHold && StopPill.NcHit(true) == -1, "pill is click-through during an agent batch and the click hold");
+    Check(duringBatch && duringHold && throughBeforeInject && throughCalls >= 2, "pill goes click-through before each batch of a click and its hold");
     pillClock += Input.PassthroughTailMs - 1;
-    Check(Input.Injecting && StopPill.NcHit(Input.Injecting) == -1, "pill stays click-through within the tail");
+    Check(Input.Injecting, "pill stays click-through within the tail");
     pillClock += 1;
-    Check(!Input.Injecting && StopPill.NcHit(Input.Injecting) == 1, "pill is hit-testable again after the tail");
+    Check(!Input.Injecting, "pill is hit-testable again after the tail");
+    Input.ClickThrough = () => { };
     Input.Clock = realClock;
     Input.Injector = realInjector;
 }
@@ -153,6 +159,13 @@ Check(Typing.Plan("a\n", "enter").Batches.Last().Length == 2, "explicit enter");
     Check(at.Length == 4 && at[0].u.ki.wScan == 0x38 && at[1].u.ki.wScan == 15 && at[3].u.ki.wScan == 0x38, "alt+Tab uses the named key");
     Check(Typing.Chord("ctrl+F5")[1].u.ki.wScan == Input.ScanOf(0x74), "function key chord");
     Check(Typing.Chord("Enter").Length == 2 && Typing.Chord("shift_enter").Length == 4, "single named keys unchanged");
+    ushort SlashVk = (ushort)(Native.VkKeyScanEx('/', Native.GetKeyboardLayout(0)) & 0xFF);
+    Check(Typing.Chord("/").Select(i => i.u.ki.wScan).SequenceEqual(new ushort[] { Input.ScanOf(SlashVk), Input.ScanOf(SlashVk) })
+        && Typing.Chord("/").All(i => i.u.ki.wVk == 0 && (i.u.ki.dwFlags & Native.KEYEVENTF_SCANCODE) != 0), "slash key is sent as two scan-code events");
+    Check(Typing.Chord("shift+/").Length == 4 && Typing.Chord("ctrl+/").Length == 4, "punctuation is allowed as the last chord key");
+    Check(Typing.Chord("`").Length == 2, "backtick key");
+    Refuses(() => Typing.Chord("?"), "punctuation that needs Shift is refused");
+    Refuses(() => Typing.Chord("+"), "plus is not a key name");
     Refuses(() => Typing.Chord("win+x"), "win chord refused");
     Refuses(() => Typing.Chord("ctrl+win+x"), "win in chord refused");
     Refuses(() => Typing.Chord("ctrl+nope"), "unknown chord key refused");
@@ -200,13 +213,13 @@ Input.Pointer(_ => { }, 10, 11, 3);
 Check(calls.Single().Length == 2 && (calls[0][0].u.mi.dwFlags & 1) != 0 &&
     (calls[0][1].u.mi.dwFlags & 0x800) != 0 && (int)calls[0][1].u.mi.mouseData == -360, "park then wheel down");
 
-var stopSession = new Session(new Lease(() => time, 1_800_000));
+var stopSession = new Session(new Lease(() => time, idleMs));
 var released = 0;
 stopSession.StopByChord(a => a(), () => released++);
 Check(stopSession.Lease.Reason == "stopped" && released == 1, "stop chord ends the session and releases the owner's modifiers");
 Session.Desktop();
 Check(true, "input desktop available");
-var takeSession = new Session(new Lease(() => time, 1_800_000));
+var takeSession = new Session(new Lease(() => time, idleMs));
 var takeEnded = new MouseTakeover(() => time, () => takeSession.Lease.Stop(Lease.OwnerTakeover));
 takeEnded.Begin();
 takeEnded.Feed(false, MouseTakeover.Kind.Click, 1, 1);
@@ -281,10 +294,10 @@ using (var locked = new FrameStore(project))
 {
     int purges = 0;
     using var owner = new OwnerUi(() => purges++);
-    var first = owner.Begin(() => new Lease(() => time, 1_800_000));
-    Check(owner.Begin(() => new Lease(() => time, 1_800_000)) == first && purges == 0, "live session is reused without a purge");
+    var first = owner.Begin(() => new Lease(() => time, idleMs));
+    Check(owner.Begin(() => new Lease(() => time, idleMs)) == first && purges == 0, "live session is reused without a purge");
     first.Lease.Stop();
-    var second = owner.Begin(() => new Lease(() => time, 1_800_000));
+    var second = owner.Begin(() => new Lease(() => time, idleMs));
     Check(second != first && purges == 1, "starting control after a stop purges the stopped session's frames");
 }
 {
@@ -299,6 +312,28 @@ using (var locked = new FrameStore(project))
     Check(afterTakeover.Lease.Reason == Lease.IdleTimeout, "idle timeout stops the session");
     var afterIdle = owner.Begin(() => new Lease(() => leaseClock, 1000));
     Check(afterIdle != afterTakeover && afterIdle.Lease.Reason == null, "next call after an idle timeout starts a new session");
+}
+
+{
+    // Real windows: the pill lives on the owner UI thread, the agent injects from this thread (a different one).
+    using var owner = new OwnerUi(() => { });
+    owner.Begin(() => new Lease(() => Environment.TickCount64, 600_000));
+    var pillWnd = owner.PillHandle;
+    var rect = default(Native.RECT);
+    nint Root(nint h) => Native.GetAncestor(h, 2);
+    nint HitAtCenter() => Root(Native.WindowFromPoint(new Native.POINT { X = (rect.Left + rect.Right) / 2, Y = (rect.Top + rect.Bottom) / 2 }));
+    bool WaitFor(Func<bool> done) { for (int i = 0; i < 100 && !done(); i++) Thread.Sleep(20); return done(); }
+    Check(WaitFor(() => Native.GetWindowRect(pillWnd, out rect) && Native.IsWindowVisible(pillWnd) && HitAtCenter() == pillWnd), "pill is the topmost window at its center for the owner");
+    var realInjector = Input.Injector;
+    var realSleep = Input.Sleep;
+    nint during = 0;
+    Input.Sleep = Thread.Sleep;
+    Input.Injector = b => { if (during == 0) during = HitAtCenter(); return (uint)b.Length; };
+    Input.Pointer(_ => { }, (rect.Left + rect.Right) / 2, (rect.Top + rect.Bottom) / 2);
+    Check(during != 0 && during != pillWnd, "agent click under the pill does not hit the pill window");
+    Input.Injector = realInjector;
+    Input.Sleep = realSleep;
+    Check(WaitFor(() => HitAtCenter() == pillWnd), "pill is hit-testable again after the tail");
 }
 
 Action<string> Raw = _ => { };
@@ -340,7 +375,7 @@ string Text(JsonElement result) => result.GetProperty("content")[0].GetProperty(
 Serve("default", [], request =>
 {
     var names = request(2, "tools/list", new { }).GetProperty("tools").EnumerateArray().Select(t => t.GetProperty("name").GetString());
-    Check(names.SequenceEqual(["pick_target", "screenshot", "scroll", "scroll_to_end", "type", "click", "key", "wait_settled", "status", "end"]), "exact tools");
+    Check(names.SequenceEqual(["pick_target", "screenshot", "scroll", "scroll_to_end", "type", "click", "key", "wait_settled", "status", "release", "end"]), "exact tools");
     var denied = request(3, "tools/call", new { name = "screenshot", arguments = new { scale = 0.1 } });
     Check(denied.GetProperty("content").GetArrayLength() == 1 &&
         Text(denied).Contains("path") && !denied.GetProperty("isError").GetBoolean(), "screenshot works with no pick");
@@ -377,9 +412,9 @@ Serve("cancel", [], request =>
         Check(ReadRaw() != null, "cancelled in-flight request is answered");
     }
 });
-var invalid = Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "desk-control.exe"), ["--idle-minutes", "0"])
+var invalid = Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "desk-control.exe"), ["--idle-seconds", "0"])
     { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true })!;
-Check(invalid.WaitForExit(5000) && invalid.ExitCode == 2, "invalid idle minutes rejected");
+Check(invalid.WaitForExit(5000) && invalid.ExitCode == 2, "invalid idle seconds rejected");
 
 long clock = 0;
 var ended = 0;
@@ -506,7 +541,7 @@ Check(take.Count == 3, "injected events extend the window");
     Check(Typed(i => { if (i == 2) throw new Refusal("focus lost", "covered"); }) == "typed 2 of 4 characters before stopping" && sent.Count == 2,
         "typing aborts mid-string when focus changes");
     Check(Typed(i => { if (i == 1) throw new Refusal("owner interference", "covered"); }).StartsWith("typed 1 of 4"), "typing aborts on takeover pending");
-    var stopLease = new Lease(() => time, 1_800_000);
+    var stopLease = new Lease(() => time, idleMs);
     Check(Typed(i => { if (i == 3) stopLease.Stop(); stopLease.Require(); }).StartsWith("typed 3 of 4"), "typing aborts when the lease stops");
 
     var held = true;

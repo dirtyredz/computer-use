@@ -1,4 +1,4 @@
-﻿using System.Runtime.InteropServices;
+using System.Runtime.InteropServices;
 
 namespace DeskControl;
 
@@ -37,10 +37,14 @@ internal static class Input
     /// <summary>True while our own mouse batch is being injected (and briefly after), so the Beacon pill never receives it.</summary>
     internal static bool Injecting => Volatile.Read(ref injectingUntil) > Clock();
 
+    /// <summary>Makes the Beacon pill click-through; runs on the injecting thread before every batch. The owner UI wires it.</summary>
+    internal static Action ClickThrough = () => { };
+
     /// <summary>Runs the injector with the pass-through window open until a short tail after it returns.</summary>
     static uint Inject(Native.INPUT[] batch)
     {
         Volatile.Write(ref injectingUntil, long.MaxValue);
+        ClickThrough();
         try { return Injector(batch); }
         finally { if (!holding) Volatile.Write(ref injectingUntil, Clock() + PassthroughTailMs); }
     }

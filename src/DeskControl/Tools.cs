@@ -53,7 +53,7 @@ internal sealed class Tools(FrameStore store, TimeSpan idle, bool observeOnly) :
             if (tool == null || !Catalog.Valid(tool.inputSchema, args)) throw new Refusal("invalid tool or arguments") { Code = "args" };
             if (observeOnly && InputTools.Contains(name))
                 throw new Refusal("observe-only mode: input tools are disabled (restart without --observe-only)", Current == null ? "lost" : "ok") { Code = "observe-only" };
-            if (name == "end")
+            if (name is "end" or "release")
             {
                 Current?.Lease.Stop("ended");
                 cleanup.Run(store.Purge);
@@ -86,6 +86,7 @@ internal sealed class Tools(FrameStore store, TimeSpan idle, bool observeOnly) :
                 {
                     ui.Takeover.ThrowIfPending();
                     session.Lease.Require();
+                    session.Lease.Touch();
                     ui.Takeover.Begin();
                 }
                 void Publish(Sample shot)
@@ -165,6 +166,7 @@ internal sealed class Tools(FrameStore store, TimeSpan idle, bool observeOnly) :
                         break;
                 }
                 ui.Takeover.ThrowIfPending();
+                session.Lease.Touch();
             }
         }
         catch (Refusal e)
@@ -176,7 +178,7 @@ internal sealed class Tools(FrameStore store, TimeSpan idle, bool observeOnly) :
         }
         catch { error = "operation failed"; state = "lost"; Current?.Lease.Stop(); }
         if (state != "ok") fields.Clear();
-        if (name == "end" && state != "ok") fields["ended"] = true;
+        if (name is "end" or "release" && state != "ok") fields["ended"] = true;
         fields["interference_count"] = ui?.Takeover.Count ?? 0;
         try { store.Record(tool?.name ?? "unknown", Environment.TickCount64 - started, state, text, x, y, amount, Current?.Lease.Age, code); }
         catch { Current?.Lease.Stop(); return Result("lost", "log unavailable"); }
