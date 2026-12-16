@@ -216,6 +216,19 @@ using (var locked = new FrameStore(project))
     var second = owner.Begin(() => new Lease(() => time, 1_800_000));
     Check(second != first && purges == 1, "starting control after a stop purges the stopped session's frames");
 }
+{
+    long leaseClock = 0;
+    using var owner = new OwnerUi(() => { });
+    var first = owner.Begin(() => new Lease(() => leaseClock, 1000));
+    first.Lease.Stop("owner took over");
+    var afterTakeover = owner.Begin(() => new Lease(() => leaseClock, 1000));
+    Check(afterTakeover != first && afterTakeover.Lease.Reason == null, "next call after a takeover stop starts a new session");
+    leaseClock = 2000;
+    try { afterTakeover.Lease.Require(); } catch (Refusal) { }
+    Check(afterTakeover.Lease.Reason == Lease.IdleTimeout, "idle timeout stops the session");
+    var afterIdle = owner.Begin(() => new Lease(() => leaseClock, 1000));
+    Check(afterIdle != afterTakeover && afterIdle.Lease.Reason == null, "next call after an idle timeout starts a new session");
+}
 
 Action<string> Raw = _ => { };
 Func<string?> ReadRaw = () => null;
@@ -262,6 +275,18 @@ Serve("default", [], request =>
         Text(denied).Contains("path") && !denied.GetProperty("isError").GetBoolean(), "screenshot works with no pick");
     var bad = request(4, "tools/call", new { name = "screenshot", arguments = new { hwnd = 0 } });
     Check(bad.GetProperty("isError").GetBoolean(), "arbitrary HWND rejected");
+});
+Serve("end", [], request =>
+{
+    bool Ok(int id, string tool, object args) => !request(id, "tools/call", new { name = tool, arguments = args }).GetProperty("isError").GetBoolean();
+    Check(Ok(30, "screenshot", new { scale = 0.1 }), "end: screenshot before end");
+    var ended = request(31, "tools/call", new { name = "end", arguments = new { } });
+    Check(Text(ended).Contains("\"ended\":true"), "end: reports ended");
+    Check(Ok(32, "status", new { }), "end: status after end starts a new session");
+    Check(Ok(33, "screenshot", new { scale = 0.1 }), "end: screenshot after end saves frames again");
+    request(34, "tools/call", new { name = "end", arguments = new { } });
+    request(35, "tools/call", new { name = "end", arguments = new { } });
+    Check(Ok(36, "pick_target", new { }), "end: pick_target after repeated end works");
 });
 Serve("cancel", [], request =>
 {
