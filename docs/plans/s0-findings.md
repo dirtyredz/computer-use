@@ -28,9 +28,14 @@ Setup: `.tmp/s0/cu-spike-hook0.rdp` / `cu-spike-hook1.rdp` (copies of `cu-spike.
 ### Capture ban (Skippy requirement, done before the runs)
 Full-screen capture captured the owner's desktop earlier in S0. Capture is now HWND-only: `Capture/CaptureGate` refuses null, desktop, shell, Progman/WorkerW, taskbar, child and non-pinned handles before any pixel is read; both `PrintWindowCapture.Take` and `WgcCapture.Take` call it first; `Session.Pin` refuses shell handles. `DeskSpike selftest` (exit 1 on failure) checks every refusal end to end, that no PNG is written, that the assembly imports no screen-DC API (`BitBlt`, `GetDC`, `GetWindowDC`, `CreateDC`, ...), and that its IL calls no `CopyFromScreen` / `CreateForMonitor` / `TryCreateFromDisplayId` (with a positive control that the IL scanner sees `PrintWindow`/`SendInput`). Result: SELFTEST OK (20 cases). Note: `.tmp/s0/rdp-session.png` predates this work (not written by Phase 2); check whether it is the full-screen capture and delete it if so.
 
-### Remaining (not run, paused)
+### Resume window 5:50-5:52 AM CT: Unicode burst series (hook mode remote, `--auto-confirm`)
+- **Series B (12 runs) lost all input**: after reconnecting, guest Notepad was no longer the focused guest window (inactive title bar), so 12 x 83 chars went to no visible target. Guest focus after reconnect is not guaranteed; the product must click/verify the guest target before typing, from a fresh screenshot. Evidence: `wgc-20261216-115046-572.png`.
+- **Series C (12 runs, Notepad focused by a click first)**: 10 exact, **2 corrupted** (c1, c7): `mn` arrived as `89` (same length). Evidence: `type-e2-rdp-unicode-burst-c*.json`, `wgc-20261216-115134-079.png`.
+- **Combined Unicode 0 ms long bursts: 3 corrupted of 17 (~18%)**, both hook modes. Every corruption hit only letters U+0064-U+006E (`d`-`n`, the same codes as VK_NUMPAD4..VK_DECIMAL), turned into digits/space, in the first ~20 chars of the burst. Scan-code bursts: 0 of 3 corrupted; Unicode at 5-20 ms/char: 0 of 3. Likely cause (not proven): mstsc translating some VK_PACKET events by their low byte as numpad virtual keys under load. Product rule stands: scan codes for typable chars, Unicode paced and screenshot-verified.
+
+### Remaining (not run)
 - E1/E5/E6 in hook mode remote were not repeated (no reason to expect a difference; E4 and Win+R were the hook-mode-specific runs).
-- More Unicode 0 ms bursts to pin down the corruption rate/cause.
+- A paced-Unicode series (e.g. 20 x 10 ms) to confirm pacing removes the corruption.
 - Human-only list below (physical chord in both hook modes, one interactive confirm).
 
 Harness: `spike/DeskSpike` (.NET 8 console, `dotnet build` clean). Evidence: `<main checkout>/.tmp/s0/` (git-ignored), named `<command>-<tag>-<UTC time>.json` with PNGs named by frame id. Every input result in Phase 1 used the **test-only `--auto-confirm`** flag and `--front` (the harness brought its own pinned target forward); both are recorded in each JSON.
