@@ -10,6 +10,8 @@ internal sealed class OwnerUi : IDisposable
     readonly ManualResetEventSlim ready = new();
     readonly Action purge;
     StopWatcher? stop;
+    MouseWatcher? mouse;
+    public MouseTakeover Takeover { get; }
     Glow? glow;
     TargetPin? pin;
     readonly PickGate picks = new();
@@ -20,12 +22,14 @@ internal sealed class OwnerUi : IDisposable
     public OwnerUi(Action purge)
     {
         this.purge = purge;
+        Takeover = new(() => Environment.TickCount64, () => Pin?.Lease.Stop("owner took over"));
         thread = new(() =>
         {
             try
             {
                 stop = new StopWatcher(() => { CancelPick(); Pin?.StopByChord(Native.GetForegroundWindow()); });
                 glow = new Glow(this);
+                mouse = new MouseWatcher(Takeover);
                 ready.Set();
                 Application.Run(new ApplicationContext());
             }
@@ -33,6 +37,7 @@ internal sealed class OwnerUi : IDisposable
             finally
             {
                 Pin?.Lease.Stop();
+                mouse?.Dispose();
                 glow?.Dispose();
                 stop?.Dispose();
                 ready.Set();
@@ -41,7 +46,7 @@ internal sealed class OwnerUi : IDisposable
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         ready.Wait();
-        if (glow == null) throw new Refusal("indicator or stop key unavailable");
+        if (glow == null || mouse == null) throw new Refusal("indicator or stop key unavailable");
     }
 
     /// <summary>Shows the pick banner and blocks until the owner clicks a window, cancels, or 60 seconds pass.</summary>
@@ -50,6 +55,7 @@ internal sealed class OwnerUi : IDisposable
         var choice = new TaskCompletionSource<Window?>(TaskCreationOptions.RunContinuationsAsynchronously);
         Picker? prompt = null;
         var ticket = picks.Begin();
+        Takeover.Reset();
         glow!.Invoke(() =>
         {
             var p = prompt = new Picker(choice);

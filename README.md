@@ -4,7 +4,7 @@ A Command Deck-usable computer-use tool (drive any app, including the remote des
 
 ## Desk Control S1
 
-Standalone Windows .NET 8 stdio server. Windows App capture, input and the physical stop chord get their first live check in an observe-only run on the owner's session. No Command Deck integration. The offline build uses a small JSON-RPC transport pending the official C# MCP SDK (dk-525e79b5).
+Standalone Windows .NET 8 stdio server. Full input abilities; the owner stops it by taking the mouse (real mouse input while the agent acts), or with the on-screen Stop button. Windows App capture and input get their first live check on the owner's session. No Command Deck integration. The offline build uses a small JSON-RPC transport pending the official C# MCP SDK (dk-525e79b5).
 
 ### Fast gate
 
@@ -21,6 +21,6 @@ The test executable uses synthetic input and a child server with no allowed targ
 
 ### Run + stop key
 
-Preview local registration with `.\scripts\setup\register.ps1 -Project C:\sandbox -DryRun` (add `-ObserveOnly` for a first run on a real session). The default is preview. Replace `-DryRun` with `-Apply` to invoke Claude Code in that directory. The registered command uses an absolute path to the Release executable. For manual stdio clients use `desk-control.exe --project C:\sandbox [--observe-only] [--idle-minutes 30]`.
+Preview local registration with `.\scripts\setup\register.ps1 -Project C:\sandbox -DryRun` (`-ObserveOnly` is an optional input-free mode). The default is preview. Replace `-DryRun` with `-Apply` to invoke Claude Code in that directory. The registered command uses an absolute path to the Release executable. For manual stdio clients use `desk-control.exe --project C:\sandbox [--observe-only] [--idle-minutes 30]`.
 
-Call `pick_target`, then click the window to control. Control lasts until 30 minutes pass without an action (`--idle-minutes`), with no further prompts. `--observe-only` refuses every input tool. Press **Ctrl+Alt+Shift+Scroll Lock** or click **Stop** to revoke immediately; `pick_target` again resumes or switches windows. `type` refuses while CapsLock is on unless `allowCapsLock:true`. Use `end` to close the session and delete frames.
+Call `pick_target`, then click the window to control. Control lasts until 30 minutes pass without an action (`--idle-minutes`), with no further prompts. `--observe-only` refuses every input tool. Take the mouse while the agent acts (real click, wheel or 12+ px of movement) and the current action is abandoned with "owner interference"; do it again within 10 s and control ends. Click **Stop** to revoke immediately; `status` and every result report `interference_count`; `pick_target` again resumes or switches windows. `type` refuses while CapsLock is on unless `allowCapsLock:true`. Use `end` to close the session and delete frames.

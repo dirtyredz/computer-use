@@ -102,8 +102,10 @@ internal sealed class Tools(FrameStore store, TimeSpan idle, bool observeOnly, C
                 var layout = pin.Layout;
                 void Gate(Native.POINT? at)
                 {
+                    ui!.Takeover.ThrowIfPending();
                     if (focusGeneration != pin.FocusGeneration) throw new Refusal("focus changed", "covered");
                     pin.BeforeBatch(geo, layout, at);
+                    ui.Takeover.Begin();
                 }
                 void Publish(Sample shot)
                 {
@@ -214,6 +216,7 @@ internal sealed class Tools(FrameStore store, TimeSpan idle, bool observeOnly, C
                         }
                         break;
                 }
+                ui!.Takeover.ThrowIfPending();
                 pin.Check(geo);
             }
         }
@@ -234,6 +237,7 @@ internal sealed class Tools(FrameStore store, TimeSpan idle, bool observeOnly, C
             fields.Clear();
             if (name == "end") fields["ended"] = true;
         }
+        fields["interference_count"] = ui?.Takeover.Count ?? 0;
         try { store.Record(tool?.name ?? "unknown", Environment.TickCount64 - started, state, text, x, y, amount, Pin?.Lease.Age); }
         catch { Pin?.Lease.Stop(); return Result("lost", "log unavailable"); }
         if (cleanupFailed) return Result("lost", "frame cleanup failed");

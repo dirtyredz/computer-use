@@ -4,7 +4,8 @@
 
 Any window the owner points at. `pick_target` shows a banner; the owner's next physical click on a window picks it (injected clicks are ignored, 60 s limit). Call it again at any time to switch windows, or after a stop or idle timeout. Control ends after 30 idle minutes (`--idle-minutes N`, 1-1440); every action resets the timer. No per-action confirms. Every tool returns `target_state` and `idle_remaining_s`.
 
-- `--observe-only` refuses every input tool (`type`, `click`, `key`, `scroll`, `scroll_to_end`); picking, screenshots, waits and status still work. Use it for a first run on a real session.
+- `--observe-only` refuses every input tool (`type`, `click`, `key`, `scroll`, `scroll_to_end`); picking, screenshots, waits and status still work. Optional; not the first-run default.
+- Stop by mouse takeover: a real (non-injected) click, wheel or 12+ px move during an agent action window abandons that action ("owner interference"); a second within 10 s ends control. `interference_count` in every result. The on-screen Stop button stays; Ctrl+Alt+Shift+Scroll Lock is a silent fallback. Constants live in `Owner/MouseTakeover.cs`.
 - `screenshot` returns a project-local PNG path and frame ID. Optional `region` takes x, y, width and height in physical client pixels. `scale` is capped at a 1280-pixel long edge. Only `inline:true` includes image data.
 - `click(frame_id,x,y)` uses the latest matching frame for up to 30 seconds. Request another after input or a window change.
 - `scroll(amount)` uses signed wheel notches, positive down. `scroll_to_end` stops on unchanged pixels or after 20 steps. Both return a settled frame. Default parking is the client center. Pass frame_id, x and y together to select safe content.
