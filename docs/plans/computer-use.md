@@ -223,3 +223,10 @@ Independent `validator` only, following `agents/validator.md`. The orchestrator 
 6. **Project ownership and authorization.** Keep `computer-use` under its own lead. No build, registration, CD modification or work-system access until the owner approves the plan. The read-only planning environment also returned `DOCKET_NOT_A_REPO` for filtered `dk list` and `dk show` despite Git recognizing the checkout. No item was claimed or changed.
 ## Guardrail added 2026-12-16 (Skippy, after an S0 slip)
 **Capture is HWND-only, enforced in code.** During S0 a full-screen copy captured the owner's own desktop (deleted at once, never read). The harness and the product's capture module accept only the pinned target window handle; no full-screen, desktop, monitor or screen-rectangle capture API exists, and any such request (or the desktop/shell HWND) is refused. An automated test proves the refusal, and the architecture boundary says only the capture module touches capture APIs. Recorded in GOTCHAS.
+
+## Owner ask added 2026-12-16 (via Skippy)
+| # | Owner's words (verbatim) | Slice | Real-data acceptance check | Status |
+|---|---|---|---|---|
+| 4 | "i want to add to the computer use tool a slight orange glow around the mouse" | S1 (guardrail + indicator work) | While desk-control is active/driving, a soft orange glow follows the pointer: click-through, topmost, never focused, never present in the agent's own captures; Command Deck's orange. Verified on Notepad/Calculator and via mstsc. | kept (mockup first) |
+
+Design notes: glow = layered click-through topmost window (WS_EX_LAYERED|TRANSPARENT|NOACTIVATE|TOOLWINDOW), never takes focus; excluded from captures by design (HWND-only capture of the pinned target + SetWindowDisplayAffinity WDA_EXCLUDEFROMCAPTURE as defense in depth). It shows the owner who has the mouse; hidden when the lease ends or stop fires. Rests/moving/clicking states per mockup docs/plans/glow-mockup/.
