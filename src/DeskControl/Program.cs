@@ -8,7 +8,7 @@ int idleMinutes = 30;
 bool observeOnly = false;
 for (int i = 0; i < args.Length; i++)
 {
-    if (args[i] == "--observe-only") { observeOnly = true; continue; }
+    if (args[i] == "--observe-only") continue; // ruling 7: full control always; flag accepted but ignored (stale registrations)
     if (++i >= args.Length) return 2;
     if (args[i - 1] == "--project") root = Path.GetFullPath(args[i]);
     else if (args[i - 1] != "--idle-minutes" || !int.TryParse(args[i], out idleMinutes) || idleMinutes is < 1 or > 1440) return 2;
