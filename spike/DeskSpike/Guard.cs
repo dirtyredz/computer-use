@@ -5,6 +5,9 @@ internal static class Guard
 {
     static readonly string[] AutoConfirmTargets = ["DeskSpike", "Notepad", "CalculatorApp", "mstsc"];
 
+    /// <summary>Selftest seam: replaces the console prompt (receives the prompt text, returns the answer).</summary>
+    internal static Func<string, string?>? PromptOverride;
+
     /// <summary>Last-moment check: lease, identity, stop, minimized, foreground, covered (hit-test at point).</summary>
     public static void Check(Session s, StopWatcher stop, Native.POINT? at = null)
     {
@@ -36,9 +39,16 @@ internal static class Guard
             how = "auto-confirm (test-only flag)";
             return true;
         }
-        if (Console.IsInputRedirected) throw new Refusal("confirmation needs an interactive console; redirected stdin is refused");
-        Console.Write($"CONFIRM {action} on '{s.Title}' [{s.Kind}], {s.Remaining.TotalMinutes:F1} min left. y/N: ");
-        var ok = string.Equals(Console.ReadLine()?.Trim(), "y", StringComparison.OrdinalIgnoreCase);
+        var prompt = $"CONFIRM {action} on '{s.Title}' [{s.Kind}], {s.Remaining.TotalMinutes:F1} min left. y/N: ";
+        string? answer;
+        if (PromptOverride != null) answer = PromptOverride(prompt);
+        else
+        {
+            if (Console.IsInputRedirected) throw new Refusal("confirmation needs an interactive console; redirected stdin is refused");
+            Console.Write(prompt);
+            answer = Console.ReadLine();
+        }
+        var ok = string.Equals(answer?.Trim(), "y", StringComparison.OrdinalIgnoreCase);
         how = ok ? "console y" : "console declined";
         return ok;
     }

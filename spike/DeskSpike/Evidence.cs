@@ -42,6 +42,18 @@ internal static class Evidence
         return path;
     }
 
+    /// <summary>Typed text never reaches evidence: length plus the first 8 hex chars of its SHA-256.</summary>
+    public static string Describe(string text) =>
+        $"len={text.Length} sha256={Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)))[..8].ToLowerInvariant()}";
+
+    /// <summary>Command-line args for evidence with the --text value replaced by Describe().</summary>
+    public static string[] RedactArgs(string[] args)
+    {
+        var o = (string[])args.Clone();
+        for (var i = 0; i + 1 < o.Length; i++) if (o[i] == "--text") o[i + 1] = Describe(o[i + 1]);
+        return o;
+    }
+
     public static string PathFor(string file) => Path.Combine(Root, file);
 
     public static T? Read<T>(string name)

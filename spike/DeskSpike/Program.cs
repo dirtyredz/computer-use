@@ -34,14 +34,14 @@ try
         _ => Help(),
     };
     var tag = Opt("tag");
-    var path = Evidence.Write(Evidence.NewId(cmd + (tag != null ? "-" + tag : "")), new { cmd, args, autoConfirm = auto, front, result });
+    var path = Evidence.Write(Evidence.NewId(cmd + (tag != null ? "-" + tag : "")), new { cmd, args = Evidence.RedactArgs(args), autoConfirm = auto, front, result });
     Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(result, Evidence.Json));
     Console.WriteLine("evidence: " + path);
     return 0;
 }
 catch (Refusal e)
 {
-    Evidence.Write(Evidence.NewId(cmd + "-refused"), new { cmd, args, refusal = e.Message });
+    Evidence.Write(Evidence.NewId(cmd + "-refused"), new { cmd, args = Evidence.RedactArgs(args), refusal = e.Message });
     Console.WriteLine("REFUSED: " + e.Message);
     return 2;
 }
