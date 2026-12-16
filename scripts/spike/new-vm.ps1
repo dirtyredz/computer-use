@@ -134,7 +134,7 @@ function New-UnattendIso([string]$pw) {
 using System; using System.IO; using System.Runtime.InteropServices; using System.Runtime.InteropServices.ComTypes;
 public static class CuIsoWriter {
   public static void Write(string path, object comStream) {
-    IStream s = (IStream)comStream; STATSTG st; s.Stat(out st, 1);
+    IStream s = (IStream)comStream; System.Runtime.InteropServices.ComTypes.STATSTG st; s.Stat(out st, 1);
     long left = st.cbSize; byte[] buf = new byte[1048576]; IntPtr p = Marshal.AllocHGlobal(4);
     using (var fs = File.Create(path)) { while (left > 0) { int n = (int)Math.Min(left, (long)buf.Length); s.Read(buf, n, p); int r = Marshal.ReadInt32(p); if (r == 0) break; fs.Write(buf, 0, r); left -= r; } }
   }
