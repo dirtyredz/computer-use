@@ -6,7 +6,8 @@
 - `docs/` - living docs; `docs/items/` is the Docket store; `docs/plans/` plans and spike findings
 - `ComputerUse.sln` builds the standalone S1 server and focused test executable. See README for the offline gate.
 - `src/DeskControl/` contains the Windows .NET 8 product.
-  - `Program.cs`, `Catalog.cs`, `Tools.cs` own stdio, schemas and serialized tool execution.
+  - `Program.cs` parses flags and runs stdio or HTTP mode; `McpServer.cs` is the JSON-RPC `Handle(line)` loop shared by both; `Catalog.cs`, `Tools.cs` own schemas and serialized tool execution.
+  - `Http/HttpHost.cs` owns the loopback HTTP transport (`--http`): bearer auth, `POST /mcp`, `POST /stop`.
   - `Lease.cs`, `Session.cs` own the idle lease and the desktop-wide session.
   - `Owner/` owns the owner-facing UI thread: `OwnerUi` (current target, pick), `Picker` (click-to-pick banner), `Glow` (pointer glow + Stop button), `StopWatcher`/`StopChord` (stop-chord hook).
   - `Typing.cs`, `Input.cs`, `Native.cs` own text plans and lock keys, injection and Win32 declarations.

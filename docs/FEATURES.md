@@ -13,3 +13,7 @@ The whole screen (all monitors). No window is picked: the first tool call starts
 - `wait_settled(timeout)` accepts 250–15000 ms. `status` probes the target and reports `caps_lock`, `num_lock`, `scroll_lock` and `observe_only`. `end` revokes control and removes frames.
 - The pointer glows and shows a ring on click. The idle countdown appears only in tool results.
 - Grab the mouse twice or click anywhere on the **Agent active | Stop** capsule at the top center of the primary monitor. Stopping hides the capsule and glow and deletes session frames. The next tool call resumes control.
+
+## build-host / HTTP mode
+
+`--http <port> --token-file <path>` serves the same tools over loopback HTTP (`POST /mcp`, bearer token, `POST /stop`). Once the owner stops a session, HTTP mode refuses new sessions until restart (idle expiry and `end` still restart). See README "build-host / HTTP mode".
