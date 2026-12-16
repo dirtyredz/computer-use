@@ -15,6 +15,25 @@ internal static class Input
     internal static Func<bool> OwnerModifiersHeld = () =>
         new[] { 0x10, 0x11, 0x12, 0x5B, 0x5C }.Any(v => Native.GetAsyncKeyState(v) < 0);
 
+    /// <summary>How long after a batch the Beacon pill stays click-through, covering the queued hardware messages.</summary>
+    internal const long PassthroughTailMs = 150;
+
+    /// <summary>Millisecond clock for the pass-through window; tests replace it.</summary>
+    internal static Func<long> Clock = () => Environment.TickCount64;
+
+    static long injectingUntil;
+
+    /// <summary>True while our own mouse batch is being injected (and briefly after), so the Beacon pill never receives it.</summary>
+    internal static bool Injecting => Volatile.Read(ref injectingUntil) > Clock();
+
+    /// <summary>Runs the injector with the pass-through window open until a short tail after it returns.</summary>
+    static uint Inject(Native.INPUT[] batch)
+    {
+        Volatile.Write(ref injectingUntil, long.MaxValue);
+        try { return Injector(batch); }
+        finally { Volatile.Write(ref injectingUntil, Clock() + PassthroughTailMs); }
+    }
+
     static readonly int Size = Marshal.SizeOf<Native.INPUT>();
 
     /// <summary>The real injector; tests replace it. Releases on a short insertion also go through it.</summary>
@@ -29,7 +48,7 @@ internal static class Input
     {
         if (OwnerModifiersHeld()) throw new Refusal("owner is holding a modifier key, release it and retry", "covered");
         gate(at);
-        var n = Injector(batch);
+        var n = Inject(batch);
         if (n < batch.Length)
         {
             var undo = ReleasesFor(batch.Take((int)n));
@@ -43,7 +62,7 @@ internal static class Input
     {
         for (int i = 0; i < 3 && outstanding.Length != 0; i++)
         {
-            int sent = (int)Injector(outstanding);
+            int sent = (int)Inject(outstanding);
             outstanding = outstanding[sent..];
         }
     }

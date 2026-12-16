@@ -23,14 +23,16 @@ internal sealed class PillInteraction(Action stop)
             State = !inside ? PillState.Rest : armed ? PillState.Pressed : PillState.Hover;
     }
 
-    public void Down(bool inside)
+    public void Down(bool inside, nint extraInfo = 0)
     {
+        if (extraInfo == Input.Tag) return;
         armed = inside && State != PillState.Hidden;
         Move(inside);
     }
 
-    public void Up(bool inside)
+    public void Up(bool inside, nint extraInfo = 0)
     {
+        if (extraInfo == Input.Tag) return;
         if (!armed) return;
         armed = false;
         Move(inside);
@@ -55,17 +57,30 @@ internal sealed class StopPill : LayeredForm
         MouseLeave += (_, _) => interaction.Move(false);
         MouseDown += (_, e) =>
         {
-            if (e.Button == MouseButtons.Left) interaction.Down(Hit(ClientSize, e.Location));
+            if (e.Button == MouseButtons.Left) interaction.Down(Hit(ClientSize, e.Location), GetMessageExtraInfo());
         };
         MouseUp += (_, e) =>
         {
-            if (e.Button == MouseButtons.Left) interaction.Up(Hit(ClientSize, e.Location));
+            if (e.Button == MouseButtons.Left) interaction.Up(Hit(ClientSize, e.Location), GetMessageExtraInfo());
         };
         MouseCaptureChanged += (_, _) =>
         {
             if (!Capture) interaction.Up(false);
         };
     }
+
+    const int WM_NCHITTEST = 0x84, HTCLIENT = 1, HTTRANSPARENT = -1;
+
+    /// <summary>While the agent injects input the pill is click-through, so its own clicks reach the app underneath.</summary>
+    internal static int NcHit(bool agentInjecting) => agentInjecting ? HTTRANSPARENT : HTCLIENT;
+
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == WM_NCHITTEST && Input.Injecting) { m.Result = NcHit(true); return; }
+        base.WndProc(ref m);
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern nint GetMessageExtraInfo();
 
     internal static Rectangle Placement(Rectangle monitor, int dpi)
     {
