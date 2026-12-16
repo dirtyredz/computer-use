@@ -14,7 +14,7 @@ internal sealed class Actions(Session s, StopWatcher stop, bool autoConfirm, boo
     static readonly Dictionary<string, ushort> Vk = new(StringComparer.OrdinalIgnoreCase)
     {
         ["ctrl"] = 0x11, ["alt"] = 0x12, ["shift"] = 0x10, ["back"] = 0x08, ["del"] = 0x2E, ["enter"] = 0x0D,
-        ["esc"] = 0x1B, ["tab"] = 0x09, ["end"] = 0x23, ["home"] = 0x24,
+        ["esc"] = 0x1B, ["tab"] = 0x09, ["end"] = 0x23, ["home"] = 0x24, ["win"] = 0x5B,
     };
 
     public static Frame Capture(IntPtr h, string method, string tag)

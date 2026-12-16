@@ -45,20 +45,41 @@ internal static class Targets
                 (file, args) = ("mstsc.exe", $"\"{arg}\"");
                 break;
         }
-        Process.Start(new ProcessStartInfo(file, args) { UseShellExecute = true });
+        var proc = Process.Start(new ProcessStartInfo(file, args) { UseShellExecute = true });
+        var accepted = false;
 
-        var deadline = Clock.Ms + 20000;
+        var deadline = Clock.Ms + 30000;
         while (Clock.Ms < deadline)
         {
+            if (kind == "mstsc" && !accepted && proc != null) accepted = AcceptMstscWarning(proc.Id);
             var found = Native.TopLevelWindows().FirstOrDefault(h => Native.IsWindowVisible(h) && match(h) && !before.Contains(h) && !Cloaked(h));
             if (found != IntPtr.Zero)
             {
                 Thread.Sleep(800); // let the first paint land
-                return new Launched(found, kind, kind == "notepad" ? NotepadTabs(found) : new { title = Native.Text(found) });
+                return new Launched(found, kind, kind == "notepad" ? NotepadTabs(found) : new { title = Native.Text(found), securityWarningAccepted = accepted });
             }
             Thread.Sleep(100);
         }
-        throw new Refusal($"no new {kind} window appeared within 20 s");
+        throw new Refusal($"no new {kind} window appeared within 30 s");
+    }
+
+    /// <summary>
+    /// The unsigned-.rdp "security warning" of the mstsc we just started: its buttons ignore synthetic clicks and
+    /// expose no UIA invoke, so press Connect with BM_CLICK. Only dialogs owned by our own mstsc process.
+    /// </summary>
+    static bool AcceptMstscWarning(int pid)
+    {
+        foreach (var d in Native.TopLevelWindows())
+        {
+            if (Native.Class(d) != "#32770" || !Native.IsWindowVisible(d)) continue;
+            Native.GetWindowThreadProcessId(d, out var owner);
+            if (owner != pid) continue;
+            var connect = Native.Children(d).FirstOrDefault(c => Native.Class(c) == "Button" && Native.Text(c).Replace("&", "") == "Connect");
+            if (connect == IntPtr.Zero) continue;
+            Native.SendMessage(connect, Native.BM_CLICK, IntPtr.Zero, IntPtr.Zero);
+            return true;
+        }
+        return false;
     }
 
     /// <summary>Independent ground truth via UI Automation (local targets only; mstsc is a bitmap, returns null).</summary>

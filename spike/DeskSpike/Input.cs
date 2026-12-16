@@ -57,8 +57,9 @@ internal static class Input
     {
         var hkl = Native.GetKeyboardLayout(0);
         var list = new List<Native.INPUT>();
-        foreach (var vk in vks) list.Add(Key(vk, (ushort)Native.MapVirtualKeyEx(vk, 0, hkl), 0));
-        foreach (var vk in vks.Reverse()) list.Add(Key(vk, (ushort)Native.MapVirtualKeyEx(vk, 0, hkl), Native.KEYEVENTF_KEYUP));
+        static uint Ext(ushort vk) => vk is 0x5B or 0x5C ? Native.KEYEVENTF_EXTENDEDKEY : 0; // Win keys are E0-prefixed
+        foreach (var vk in vks) list.Add(Key(vk, (ushort)Native.MapVirtualKeyEx(vk, 0, hkl), Ext(vk)));
+        foreach (var vk in vks.Reverse()) list.Add(Key(vk, (ushort)Native.MapVirtualKeyEx(vk, 0, hkl), Ext(vk) | Native.KEYEVENTF_KEYUP));
         return Send([.. list]);
     }
 
