@@ -21,6 +21,10 @@ void Refuses(Action attempt, string test, string? state = null)
     throw new InvalidOperationException("accepted " + test);
 }
 
+try { OwnerUi.Component<int>("glow", () => throw new Refusal("capture exclusion failed")); }
+catch (Refusal e) { Check(e.Message.StartsWith("glow failed (capture exclusion failed;"), "failing component is named"); }
+Check(OwnerUi.Component("mouse watcher", () => 7) == 7, "working component passes through");
+
 long time = 1000;
 const long idleMs = Lease.IdleReleaseSeconds * 1000L;
 Check(Lease.IdleReleaseSeconds == 60, "idle release is 60 seconds");

@@ -9,6 +9,7 @@ namespace DeskControl;
 internal sealed class FrameStore : IDisposable
 {
     readonly string root, session, log;
+    public string Root => root;
     readonly Queue<string> frames = new();
     readonly FileStream active;
     bool closed;

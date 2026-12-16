@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+
 namespace DeskControl.Owner;
 
 /// <summary>
@@ -13,27 +15,30 @@ internal sealed class OwnerUi : IDisposable
     MouseWatcher? mouse;
     public MouseTakeover Takeover { get; }
     Glow? glow;
+    readonly string? logDir;
+    string? failure;
     Session? session;
     public Session? Current => Volatile.Read(ref session);
     public long ClickTime;
     public nint PillHandle => glow?.StopHandle ?? 0;
     public bool Alive => thread.IsAlive;
 
-    public OwnerUi(Action purge)
+    public OwnerUi(Action purge, string? logDir = null)
     {
         this.purge = purge;
+        this.logDir = logDir;
         Takeover = new(() => Environment.TickCount64, () => Current?.Lease.Stop(Lease.OwnerTakeover));
         thread = new(() =>
         {
             try
             {
-                stop = new StopWatcher(() => Current?.StopByChord());
-                glow = new Glow(this);
-                mouse = new MouseWatcher(Takeover);
+                stop = Component("stop watcher", () => new StopWatcher(() => Current?.StopByChord()));
+                glow = Component("glow", () => new Glow(this));
+                mouse = Component("mouse watcher", () => new MouseWatcher(Takeover));
                 ready.Set();
                 Application.Run(new ApplicationContext());
             }
-            catch { }
+            catch (Exception e) { failure = e.Message; Report(e); }
             finally
             {
                 Current?.Lease.Stop();
@@ -46,7 +51,29 @@ internal sealed class OwnerUi : IDisposable
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         ready.Wait();
-        if (glow == null || mouse == null) throw new Refusal("indicator or stop key unavailable");
+        if (glow == null || mouse == null) throw new Refusal("indicator or stop key unavailable: " + (failure ?? "unknown"));
+    }
+
+    /// <summary>Builds one startup component; a failure is rethrown naming the component, exception type and Win32 error.</summary>
+    internal static T Component<T>(string name, Func<T> make)
+    {
+        try { return make(); }
+        catch (Exception e)
+        {
+            var detail = e is Refusal ? e.Message : $"{e.GetType().Name}: {e.Message}";
+            throw new Refusal($"{name} failed ({detail}; hresult 0x{e.HResult:X8}, win32 {Marshal.GetLastWin32Error()})");
+        }
+    }
+
+    void Report(Exception e)
+    {
+        var line = $"{DateTime.Now:O} owner UI startup failed: {e}";
+        Console.Error.WriteLine(line);
+        try
+        {
+            if (logDir != null) File.AppendAllText(Path.Combine(logDir, "startup-error.log"), line + Environment.NewLine);
+        }
+        catch { }
     }
 
     /// <summary>The live session, or a new one when there is none or the last one ended. No owner step is needed.</summary>
