@@ -25,9 +25,10 @@ internal sealed class Glow : LayeredForm
         stopButton = new StopPill(ui.StopPressed);
         StopHandle = stopButton.Handle;
         if (!SetWindowDisplayAffinity(StopHandle, 0x11)) throw new Refusal("capture exclusion failed");
+        Input.ClickThrough = () => stopButton.SetClickThrough(true);
         timer.Tick += (_, _) => RefreshGlow();
         timer.Start();
-        Disposed += (_, _) => { timer.Dispose(); halo.Dispose(); stopButton.Dispose(); };
+        Disposed += (_, _) => { Input.ClickThrough = () => { }; timer.Dispose(); halo.Dispose(); stopButton.Dispose(); };
     }
 
     protected override CreateParams CreateParams
@@ -62,6 +63,7 @@ internal sealed class Glow : LayeredForm
 
     void RefreshGlow()
     {
+        stopButton.SetClickThrough(Input.Injecting);
         var pin = ui.Current;
         if (pin != current)
         {

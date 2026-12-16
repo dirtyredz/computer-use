@@ -30,11 +30,12 @@ internal static class Catalog
             new(new() { ["text"] = Text, ["newline"] = new { type = "string", @enum = new[] { "shift_enter", "enter" } }, ["allowCapsLock"] = Bool }, "text")),
         new("click", "Left click at x,y. Coordinates are pixels of the latest screenshot image you were returned (it may be downscaled), NOT screen pixels; pass that screenshot's frame_id. Only if no screenshot was taken are they screen pixels.",
             new(new() { ["frame_id"] = Text, ["x"] = Number, ["y"] = Number }, "x", "y")),
-        new("key", "A key or chord: Enter, shift_enter, Tab, Escape, Backspace, Space, Up, Down, Left, Right, PageUp, PageDown, Home, End, Delete, F1-F12, a-z, 0-9, or modifier chords like ctrl+s, ctrl+shift+s, alt+Tab (ctrl, alt, shift only).",
+        new("key", "A key or chord: Enter, shift_enter, Tab, Escape, Backspace, Space, Up, Down, Left, Right, PageUp, PageDown, Home, End, Delete, F1-F12, a-z, 0-9, single punctuation keys that need no Shift such as / ` - = [ ] ; ' , . \\ (current layout; send ? as shift+/), or modifier chords like ctrl+s, ctrl+shift+s, shift+/, alt+Tab (ctrl, alt, shift only).",
             new(new() { ["key"] = Text }, "key")),
         new("wait_settled", "Wait for a stable screen. Timeout in milliseconds (250-15000).", new(new() { ["timeout"] = Number })),
-        new("status", "Session state, idle time left, lock keys (caps/num/scroll) and observe-only mode.", new(new())),
-        new("end", "Revoke and remove session images.", new(new()))
+        new("status", "Session state, idle seconds left before auto-release, lock keys (caps/num/scroll) and observe-only mode.", new(new())),
+        new("release", "Call this when you finish a run or no longer need the desktop: hides the Agent active pill, releases control and removes session images. Control also releases itself after 60 seconds without a tool call; the next call starts a fresh session.", new(new())),
+        new("end", "Same as release: revoke control and remove session images. Prefer release.", new(new()))
     ];
 
     public static bool Valid(Schema schema, JsonElement args)

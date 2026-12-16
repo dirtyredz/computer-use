@@ -280,7 +280,7 @@ Standalone .NET 8 stdio MCP `desk-control`, no CD integration code. Tools: `scre
 
 ## S1 follow-up built 2026-12-16 (re-scope + keyboard-check requirements)
 - Target: `pick_target` banner; the owner's next physical click picks any window (injected clicks ignored); call again any time to switch or to resume after a stop/idle timeout. Allow-list (`--targets`) and the Allow dialog removed.
-- Lifetime: 15-min hard lease replaced by a 30-min idle timeout renewed by every action (`--idle-minutes N`). `--observe-only` refuses type/click/key/scroll/scroll_to_end (register.ps1 `-ObserveOnly`).
+- Lifetime: 15-min hard lease replaced by an idle timeout renewed by every action (2026-12-16: now 60 s, `--idle-seconds N`, plus an explicit `release` tool). `--observe-only` refuses type/click/key/scroll/scroll_to_end (register.ps1 `-ObserveOnly`).
 - Stop chord: Ctrl+Alt+Shift+ScrollLock; final key swallowed; hook re-installed after each pick and when the target regains focus; RegisterHotKey best-effort only. Round-2 fixes: up of a forwarded down passes; modifier releases only into the target; spike `--probe` redacted in evidence.
 - `status` reports caps/num/scroll lock; `type` refuses with CapsLock on unless `allowCapsLock:true`.
 - Kept: HWND-only capture, glow (hidden when stopped; frames purged on stop), redacted log, focus check per input batch, release-on-short-delivery, target_state.
@@ -303,4 +303,4 @@ Supersedes the pinned-window model (owner asks above that assume a picked window
 - Screenshots are the whole virtual screen (all monitors, physical pixels, `CopyFromScreen`), saved only under `<project>/.tmp/desk/`. Clicks and scrolls use screenshot pixels mapped to physical virtual-desktop pixels; with no screenshot yet, coordinates are virtual-screen pixels.
 - No pin, picker or banner. `pick_target` is an optional legacy call that returns a screenshot. The first tool call starts a session; after a stop, takeover end or idle timeout the next tool call starts a new one.
 - No geometry, DPI, monitor-count, fullscreen, focus, covered or window-identity refusals, and no OCR lock/disconnect detection.
-- Kept: mouse-grab-twice takeover stop, Stop button, pointer glow, 30-minute idle end, owner-modifier refusal, per-character typing gate (takeover, lease, modifiers) with 15 ms pacing, `dwExtraInfo` tag, CapsLock refusal, redacted log with a `reason` code for refusals.
+- Kept: mouse-grab-twice takeover stop, Stop button, pointer glow, 60-second idle release (was 30 minutes) and `release` tool, owner-modifier refusal, per-character typing gate (takeover, lease, modifiers) with 15 ms pacing, `dwExtraInfo` tag, CapsLock refusal, redacted log with a `reason` code for refusals.

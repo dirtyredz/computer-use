@@ -6,7 +6,7 @@ using DeskControl.Http;
 
 Console.InputEncoding = Console.OutputEncoding = new UTF8Encoding(false);
 string root = Environment.CurrentDirectory;
-int idleMinutes = 30;
+int idleSeconds = Lease.IdleReleaseSeconds;
 bool observeOnly = false;
 int httpPort = 0;
 string? tokenFile = null;
@@ -17,7 +17,7 @@ for (int i = 0; i < args.Length; i++)
     if (args[i - 1] == "--project") root = Path.GetFullPath(args[i]);
     else if (args[i - 1] == "--http") { if (!int.TryParse(args[i], out httpPort) || httpPort is < 1 or > 65535) return 2; }
     else if (args[i - 1] == "--token-file") tokenFile = args[i];
-    else if (args[i - 1] != "--idle-minutes" || !int.TryParse(args[i], out idleMinutes) || idleMinutes is < 1 or > 1440) return 2;
+    else if (args[i - 1] != "--idle-seconds" || !int.TryParse(args[i], out idleSeconds) || idleSeconds is < 1 or > 86400) return 2;
 }
 if ((httpPort == 0) != (tokenFile == null)) return 2;
 string token = "";
@@ -29,7 +29,7 @@ if (tokenFile != null)
 }
 
 using var store = new FrameStore(root);
-using var tools = new Tools(store, TimeSpan.FromMinutes(idleMinutes), observeOnly) { StickyOwnerStop = httpPort != 0 };
+using var tools = new Tools(store, TimeSpan.FromSeconds(idleSeconds), observeOnly) { StickyOwnerStop = httpPort != 0 };
 
 if (httpPort != 0)
 {

@@ -41,7 +41,7 @@ internal sealed record Typing(List<Native.INPUT[]> Batches)
     public static Native.INPUT[] Chord(string spec)
     {
         var parts = spec.Split('+');
-        if (parts.Length == 1 && !IsVkKey(parts[0])) return Named(spec);
+        if (parts.Length == 1 && !IsVkKey(parts[0]) && !IsPunctuation(parts[0])) return Named(spec);
         var mods = new List<ushort>();
         foreach (var m in parts[..^1])
         {
@@ -56,6 +56,11 @@ internal sealed record Typing(List<Native.INPUT[]> Batches)
             var vk = VkOf(last);
             key = [ScanKey(vk, 0), ScanKey(vk, Native.KEYEVENTF_KEYUP)];
         }
+        else if (IsPunctuation(last))
+        {
+            var vk = PunctuationVk(last);
+            key = [ScanKey(vk, 0), ScanKey(vk, Native.KEYEVENTF_KEYUP)];
+        }
         else if (last.Equals("shift_enter", StringComparison.OrdinalIgnoreCase)) throw new Refusal("unsupported key");
         else key = Named(last);
         return [.. mods.Select(v => ScanKey(v, 0)), .. key, .. Enumerable.Reverse(mods).Select(v => ScanKey(v, Native.KEYEVENTF_KEYUP))];
@@ -67,6 +72,17 @@ internal sealed record Typing(List<Native.INPUT[]> Batches)
     static bool IsVkKey(string k) =>
         k.Length == 1 && char.IsAsciiLetterOrDigit(k[0]) ||
         k.Length is 2 or 3 && k[0] is 'f' or 'F' && k[1..].All(char.IsAsciiDigit) && int.Parse(k[1..]) is >= 1 and <= 12;
+
+    static bool IsPunctuation(string k) => k.Length == 1 && k[0] is > ' ' and < (char)127 && !char.IsAsciiLetterOrDigit(k[0]) && k[0] != '+';
+
+    /// <summary>Virtual key of a punctuation character on the current layout; refuses characters that need Shift or are not on the layout.</summary>
+    static ushort PunctuationVk(string k)
+    {
+        var scan = Native.VkKeyScanEx(k[0], Native.GetKeyboardLayout(0));
+        if (scan == -1) throw new Refusal("unsupported key");
+        if ((scan >> 8 & 0xFF) != 0) throw new Refusal($"{k} needs Shift on this layout: send shift+<the key that types it> instead");
+        return (ushort)(scan & 0xFF);
+    }
 
     static ushort VkOf(string k) => k.Length == 1 ? char.ToUpperInvariant(k[0]) : (ushort)(0x6F + int.Parse(k[1..]));
 

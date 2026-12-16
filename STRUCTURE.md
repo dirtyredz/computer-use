@@ -8,7 +8,7 @@
 - `src/DeskControl/` contains the Windows .NET 8 product.
   - `Program.cs` parses flags and runs stdio or HTTP mode; `McpServer.cs` is the JSON-RPC `Handle(line)` loop shared by both; `Catalog.cs`, `Tools.cs` own schemas and serialized tool execution.
   - `Http/HttpHost.cs` owns the loopback HTTP transport (`--http`): bearer auth, `POST /mcp`, `POST /stop`.
-  - `Lease.cs`, `Session.cs` own the idle lease and the desktop-wide session.
+  - `Lease.cs`, `Session.cs` own the 60 s idle lease and the desktop-wide session.
   - `Owner/` owns the owner-facing UI thread: `OwnerUi` (current target, pick), `Picker` (click-to-pick banner), `Glow` (pointer glow + Stop button), `StopWatcher`/`StopChord` (stop-chord hook).
   - `Typing.cs`, `Input.cs`, `Native.cs` own text plans and lock keys, injection and Win32 declarations.
   - `Capture/` owns whole-screen capture, settling, cropping and coordinate mapping. `FrameStore.cs` owns session PNGs and redacted logs.

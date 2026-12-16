@@ -16,6 +16,7 @@ internal sealed class OwnerUi : IDisposable
     Session? session;
     public Session? Current => Volatile.Read(ref session);
     public long ClickTime;
+    public nint PillHandle => glow?.StopHandle ?? 0;
     public bool Alive => thread.IsAlive;
 
     public OwnerUi(Action purge)
