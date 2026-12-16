@@ -51,7 +51,7 @@ internal sealed class StopPill : LayeredForm
         AccessibleName = "Stop agent";
         AccessibleRole = AccessibleRole.PushButton;
         Cursor = Cursors.Hand;
-        Bounds = Placement(Screen.PrimaryScreen!.Bounds, 96);
+        Bounds = Placement(PrimaryBounds, 96);
         VisibleChanged += (_, _) => interaction.Reset(Visible);
         MouseMove += (_, e) => interaction.Move(Hit(ClientSize, e.Location));
         MouseLeave += (_, _) => interaction.Move(false);
@@ -121,9 +121,11 @@ internal sealed class StopPill : LayeredForm
         return dx * dx + y * y <= radius * radius;
     }
 
+    static Rectangle PrimaryBounds => Screen.PrimaryScreen?.Bounds ?? SystemInformation.VirtualScreen;
+
     public void RefreshPill(Glow owner, long now)
     {
-        var bounds = Placement(Screen.PrimaryScreen!.Bounds, DeviceDpi);
+        var bounds = Placement(PrimaryBounds, DeviceDpi);
         if (!Visible)
         {
             Bounds = bounds;

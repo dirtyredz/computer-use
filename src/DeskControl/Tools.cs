@@ -121,6 +121,7 @@ internal sealed class Tools(FrameStore store, TimeSpan idle, bool observeOnly) :
                     case "status":
                         var locks = LockKeys.Read();
                         fields["observe_only"] = observeOnly;
+                        fields["capture_exclusion"] = ui.CaptureExcluded;
                         fields["caps_lock"] = locks.Caps;
                         fields["num_lock"] = locks.Num;
                         fields["scroll_lock"] = locks.Scroll;

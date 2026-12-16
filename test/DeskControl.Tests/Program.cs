@@ -319,6 +319,12 @@ using (var locked = new FrameStore(project))
 }
 
 {
+    using var failing = new OwnerUi(() => { }, null, _ => false);
+    Check(failing.Alive && !failing.CaptureExcluded, "failed capture exclusion: owner UI still starts, capture_exclusion=false");
+    using var working = new OwnerUi(() => { }, null, _ => true);
+    Check(working.CaptureExcluded, "successful capture exclusion reports capture_exclusion=true");
+}
+{
     // Real windows: the pill lives on the owner UI thread, the agent injects from this thread (a different one).
     using var owner = new OwnerUi(() => { });
     owner.Begin(() => new Lease(() => Environment.TickCount64, 600_000));

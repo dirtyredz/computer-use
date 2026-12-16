@@ -17,3 +17,5 @@ The whole screen (all monitors). No window is picked: the first tool call starts
 ## build-host / HTTP mode
 
 `--http <port> --token-file <path>` serves the same tools over loopback HTTP (`POST /mcp`, bearer token, `POST /stop`). Once the owner stops a session, HTTP mode refuses new sessions until restart (idle release, `release` and `end` still restart). See README "build-host / HTTP mode".
+
+- status reports capture_exclusion: false when the OS could not hide the glow and Stop pill from screenshots (headless sessions); control still works.
