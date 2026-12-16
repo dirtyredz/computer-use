@@ -77,6 +77,31 @@ pill.Down(true);
 pill.Reset(false);
 pill.Up(true);
 Check(stopClicks == 1 && pill.State == PillState.Hidden, "hiding cancels pending Stop");
+pill.Reset(true);
+pill.Down(true, Input.Tag);
+pill.Up(true, Input.Tag);
+Check(stopClicks == 1, "pill ignores mouse events tagged as our own injection");
+pill.Down(true, 0);
+pill.Up(true, 0);
+Check(stopClicks == 2, "a normal owner click still stops once");
+{
+    long pillClock = 1000;
+    var realClock = Input.Clock;
+    var realInjector = Input.Injector;
+    Input.Clock = () => pillClock;
+    bool duringBatch = false;
+    Input.Injector = b => { duringBatch = Input.Injecting; return (uint)b.Length; };
+    Check(!Input.Injecting && StopPill.NcHit(Input.Injecting) == 1, "pill is hit-testable before any agent input");
+    Input.Pointer(_ => { }, 10, 10);
+    Check(duringBatch && StopPill.NcHit(true) == -1, "pill is click-through during an agent batch");
+    pillClock += Input.PassthroughTailMs - 1;
+    Check(Input.Injecting && StopPill.NcHit(Input.Injecting) == -1, "pill stays click-through within the tail");
+    pillClock += 1;
+    Check(!Input.Injecting && StopPill.NcHit(Input.Injecting) == 1, "pill is hit-testable again after the tail");
+    Input.Clock = realClock;
+    Input.Injector = realInjector;
+}
+Check(Lease.StoppedByButton != Lease.OwnerTakeover && Lease.StoppedByButton == "stopped:button", "button stop and owner takeover have distinct reason codes");
 using (var rest = StopPill.Render(beacon.Size, PillState.Rest, 0))
 using (var pulse = StopPill.Render(beacon.Size, PillState.Rest, 800))
 {
@@ -170,7 +195,7 @@ Check(stopSession.Lease.Reason == "stopped" && released == 1, "stop chord ends t
 Session.Desktop();
 Check(true, "input desktop available");
 var takeSession = new Session(new Lease(() => time, 1_800_000));
-var takeEnded = new MouseTakeover(() => time, () => takeSession.Lease.Stop("owner took over"));
+var takeEnded = new MouseTakeover(() => time, () => takeSession.Lease.Stop(Lease.OwnerTakeover));
 takeEnded.Begin();
 takeEnded.Feed(false, MouseTakeover.Kind.Click, 1, 1);
 time += 1000;
@@ -254,7 +279,7 @@ using (var locked = new FrameStore(project))
     long leaseClock = 0;
     using var owner = new OwnerUi(() => { });
     var first = owner.Begin(() => new Lease(() => leaseClock, 1000));
-    first.Lease.Stop("owner took over");
+    first.Lease.Stop(Lease.OwnerTakeover);
     var afterTakeover = owner.Begin(() => new Lease(() => leaseClock, 1000));
     Check(afterTakeover != first && afterTakeover.Lease.Reason == null, "next call after a takeover stop starts a new session");
     leaseClock = 2000;

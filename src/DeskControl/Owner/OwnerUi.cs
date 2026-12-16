@@ -21,7 +21,7 @@ internal sealed class OwnerUi : IDisposable
     public OwnerUi(Action purge)
     {
         this.purge = purge;
-        Takeover = new(() => Environment.TickCount64, () => Current?.Lease.Stop("owner took over"));
+        Takeover = new(() => Environment.TickCount64, () => Current?.Lease.Stop(Lease.OwnerTakeover));
         thread = new(() =>
         {
             try
@@ -60,7 +60,7 @@ internal sealed class OwnerUi : IDisposable
         return next;
     }
 
-    public void StopPressed() => Current?.Lease.Stop();
+    public void StopPressed() => Current?.Lease.Stop(Lease.StoppedByButton);
 
     public void Stopped() => purge();
 

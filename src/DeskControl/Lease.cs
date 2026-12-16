@@ -11,6 +11,8 @@ internal sealed class Refusal(string message, string state = "lost") : Exception
 internal sealed class Lease(Func<long> now, long idleMs)
 {
     public const string IdleTimeout = "idle timeout";
+    public const string StoppedByButton = "stopped:button";
+    public const string OwnerTakeover = "stopped:takeover";
     readonly long start = now();
     long last = now();
     string? reason;
