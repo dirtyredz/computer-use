@@ -1,9 +1,9 @@
-namespace DeskSpike;
+﻿namespace DeskSpike;
 
 /// <summary>Pre-input checks and the per-action confirmation. Every input path goes through Check + Confirm.</summary>
 internal static class Guard
 {
-    static readonly string[] AutoConfirmTargets = ["Notepad", "CalculatorApp", "mstsc"];
+    static readonly string[] AutoConfirmTargets = ["DeskSpike", "Notepad", "CalculatorApp", "mstsc"];
 
     /// <summary>Last-moment check: lease, identity, stop, minimized, foreground, covered (hit-test at point).</summary>
     public static void Check(Session s, StopWatcher stop, Native.POINT? at = null)
@@ -70,3 +70,4 @@ internal static class Guard
         return Native.GetForegroundWindow() == h;
     }
 }
+

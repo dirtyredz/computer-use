@@ -1,4 +1,4 @@
-using DeskSpike.Capture;
+﻿using DeskSpike.Capture;
 
 namespace DeskSpike;
 
@@ -90,19 +90,28 @@ internal static class Experiments
             Thread.Sleep(200);
             var before = Targets.Readback(s);
             var a = new Actions(target, stop, auto, front: false);
-            a.AfterConfirm = () => mutate?.Invoke();
+            object? state = null;
+            a.AfterConfirm = () =>
+            {
+                mutate?.Invoke();
+                var fg = Native.GetForegroundWindow();
+                var hit = Native.GetAncestor(Native.WindowFromPoint(Guard.Center(Native.ClientScreenRect(s.Handle))), Native.GA_ROOT);
+                state = new { foregroundIsTarget = fg == s.Handle, foregroundClass = Native.Class(fg), hitIsTarget = hit == s.Handle, hitClass = Native.Class(hit), hitTitle = Native.Text(hit) };
+            };
             Dictionary<string, object?> r;
             try { r = a.Type(probe, "scan", 0); }
             finally { undo?.Invoke(); }
             Thread.Sleep(200);
             var after = Targets.Readback(s);
-            var c = new { name, result = r.GetValueOrDefault("result"), refusal = r.GetValueOrDefault("refusal"), charsSent = r.GetValueOrDefault("charsSent"), textUnchanged = before == after, readbackAvailable = before != null };
+            var c = new { name, result = r.GetValueOrDefault("result"), refusal = r.GetValueOrDefault("refusal"), charsSent = r.GetValueOrDefault("charsSent"), textUnchanged = before == after, readbackAvailable = before != null, stateAfterMutation = state };
             cases.Add(c);
             return c;
         }
 
-        CoverWindow? stealer = null;
-        Run("focus-stolen", s, () => stealer = new CoverWindow(SmallRectAwayFrom(s.Handle), activate: true), () => { stealer?.Dispose(); stealer = null; });
+        // The harness's own window cannot take foreground on this machine (see GOTCHAS), so focus loss is produced by
+        // minimizing (Windows hands foreground to the next window) and re-showing the target WITHOUT activation.
+        System.Diagnostics.Process? stealer = null;
+        Run("focus-stolen-by-second-harness-window", s, () => { stealer = StartStealer(); }, () => { stealer?.Kill(); stealer?.WaitForExit(3000); stealer = null; });
         Run("minimized", s, () => { Native.ShowWindow(s.Handle, Native.SW_MINIMIZE); Thread.Sleep(400); }, () => { Native.ShowWindow(s.Handle, Native.SW_RESTORE); Thread.Sleep(400); });
         CoverWindow? overlay = null;
         Run("covered-still-foreground", s, () => overlay = new CoverWindow(Native.ClientScreenRect(s.Handle), activate: false), () => { overlay?.Dispose(); overlay = null; });
@@ -111,11 +120,16 @@ internal static class Experiments
         return cases;
     }
 
-    static Native.RECT SmallRectAwayFrom(IntPtr h)
+    static System.Diagnostics.Process StartStealer()
     {
-        var w = Native.FrameBounds(h);
-        var x = w.Right + 20 + 240 < Native.GetSystemMetrics(0) ? w.Right + 20 : Math.Max(0, w.Left - 260);
-        return new Native.RECT { Left = x, Top = w.Top, Right = x + 240, Bottom = w.Top + 120 };
+        var p = System.Diagnostics.Process.Start(Environment.ProcessPath!, "pad --stealer");
+        for (var i = 0; i < 100; i++)
+        {
+            var h = Native.TopLevelWindows().FirstOrDefault(w => Native.Text(w) == PadWindow.StealerTitle);
+            if (h != IntPtr.Zero) { Thread.Sleep(300); Guard.ForceForeground(h); Thread.Sleep(200); break; }
+            Thread.Sleep(50);
+        }
+        return p;
     }
 
     /// <summary>E6: capture latency per method (fresh one-shot capture each time).</summary>
@@ -139,3 +153,4 @@ internal static class Experiments
         return res;
     }
 }
+

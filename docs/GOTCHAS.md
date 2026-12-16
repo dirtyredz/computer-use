@@ -1,3 +1,12 @@
 # GOTCHAS
 
-Nothing yet. Project was just created; design is not started.
+From the S0 spike (`docs/plans/s0-findings.md`), Windows 11 build 26300, 125% DPI:
+
+- **Windows 11 Notepad restores the owner's earlier tabs on launch.** It is not a synthetic-only target; check the tab count (UI Automation) before pinning, or use a harness-owned window.
+- **Topmost from a non-foreground process**: `Form.TopMost` / `SetWindowPos(HWND_TOPMOST)` report success but the style does not stick. Set `WS_EX_TOPMOST` in `CreateParams` at creation.
+- **A window in the harness's own process could not take foreground**; `AttachThreadInput` + `SetForegroundWindow` on another process's window worked.
+- **Console confirmation steals focus from the target.** After an interactive confirm the console is foreground, so the foreground check refuses. Re-front the target or use a non-activating review panel.
+- **Validate the whole text before typing.** Scan-code typing that refuses an unmappable char mid-string has already typed the prefix.
+- **Minimizing a target hands foreground to some other (owner) window.** Never minimize targets in product code.
+- **WGC's first capture in a process costs 0.3-1.2 s** (D3D device creation); later one-shot captures cost 20-50 ms. The frame pool emits nothing for static content, so capture with a fresh session.
+- **Capture coordinates are physical pixels.** The process must be Per-Monitor-V2 aware (manifest) or rects and click points disagree at 125%.

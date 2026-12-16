@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 using System.Text;
 
 namespace DeskSpike;
@@ -38,7 +38,7 @@ internal static class Native
     public const int WH_KEYBOARD_LL = 13;
     public const uint LLKHF_INJECTED = 0x10;
     public const uint GA_ROOT = 2;
-    public const int SW_MINIMIZE = 6, SW_RESTORE = 9;
+    public const int SW_SHOWNOACTIVATE = 4, SW_MINIMIZE = 6, SW_RESTORE = 9;
     public const uint PW_RENDERFULLCONTENT = 2;
     public const int DWMWA_EXTENDED_FRAME_BOUNDS = 9, DWMWA_CLOAKED = 14;
 
@@ -119,3 +119,7 @@ internal static class Native
         return list;
     }
 }
+
+
+
+

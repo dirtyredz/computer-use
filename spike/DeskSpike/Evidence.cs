@@ -1,11 +1,11 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 
 namespace DeskSpike;
 
 /// <summary>Writes JSON + PNG evidence under the MAIN checkout's .tmp/s0 (survives worktree pruning).</summary>
 internal static class Evidence
 {
-    static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
+    public static readonly JsonSerializerOptions Json = new() { WriteIndented = true, IncludeFields = true };
 
     public static string Root { get; } = ResolveRoot();
 
@@ -50,3 +50,4 @@ internal static class Evidence
         return File.Exists(path) ? JsonSerializer.Deserialize<T>(File.ReadAllText(path)) : default;
     }
 }
+

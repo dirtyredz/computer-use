@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 
 namespace DeskSpike;
 
@@ -20,7 +20,7 @@ internal sealed class Session
     public bool Revoked { get; set; }
     public string? RevokeReason { get; set; }
 
-    public IntPtr Handle => new(Hwnd);
+    [System.Text.Json.Serialization.JsonIgnore] public IntPtr Handle => new(Hwnd);
 
     public static Session Pin(IntPtr hwnd, string kind)
     {
@@ -65,7 +65,7 @@ internal sealed class Session
         if (Native.Class(Handle) != Class) throw new Refusal("pinned window class changed");
     }
 
-    public TimeSpan Remaining => DeadlineUtc - DateTime.UtcNow;
+    [System.Text.Json.Serialization.JsonIgnore] public TimeSpan Remaining => DeadlineUtc - DateTime.UtcNow;
 
     static string ProcName(int pid)
     {
@@ -93,3 +93,4 @@ internal static class Clock
     static readonly Stopwatch Sw = Stopwatch.StartNew();
     public static double Ms => Sw.Elapsed.TotalMilliseconds;
 }
+

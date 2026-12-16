@@ -1,7 +1,8 @@
-using DeskSpike;
+﻿using DeskSpike;
 
 // S0 feasibility spike harness. Synthetic targets only; evidence to <main checkout>/.tmp/s0/.
 var cmd = args.Length > 0 ? args[0] : "help";
+if (cmd == "pad") { var t = new Thread(() => PadWindow.Run(args.Contains("--stealer") ? PadWindow.StealerTitle : PadWindow.Title)); t.SetApartmentState(ApartmentState.STA); t.Start(); t.Join(); return 0; }
 string? Opt(string name) { var i = Array.IndexOf(args, "--" + name); return i >= 0 && i + 1 < args.Length ? args[i + 1] : null; }
 bool Flag(string name) => args.Contains("--" + name);
 var auto = Flag("auto-confirm");
@@ -22,11 +23,12 @@ try
         "e5" => E5(),
         "e6" => Experiments.E6(Pinned().Handle, int.Parse(Opt("n") ?? "20")),
         "end" => End(),
+        "cover-test" => CoverTest(),
         _ => Help(),
     };
     var tag = Opt("tag");
     var path = Evidence.Write(Evidence.NewId(cmd + (tag != null ? "-" + tag : "")), new { cmd, args, autoConfirm = auto, front, result });
-    Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(result, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+    Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(result, Evidence.Json));
     Console.WriteLine("evidence: " + path);
     return 0;
 }
@@ -80,6 +82,15 @@ object E5()
     return Experiments.E5(s, stop, auto, Opt("probe") ?? "5");
 }
 
+object CoverTest()
+{
+    var s = Pinned();
+    using var c = new CoverWindow(Native.ClientScreenRect(s.Handle), Flag("activate"));
+    Native.GetWindowRect(c.Handle, out var r);
+    var hit = Native.GetAncestor(Native.WindowFromPoint(Guard.Center(Native.ClientScreenRect(s.Handle))), Native.GA_ROOT);
+    return new { cover = c.Handle.ToInt64(), visible = Native.IsWindowVisible(c.Handle), rect = r, activated = c.Activated, hitIsCover = hit == c.Handle, fgIsCover = Native.GetForegroundWindow() == c.Handle, zCover = Native.TopLevelWindows().IndexOf(c.Handle), zTarget = Native.TopLevelWindows().IndexOf(s.Handle) };
+}
+
 object End()
 {
     var s = Session.Load();
@@ -92,7 +103,7 @@ object Help()
 {
     Console.WriteLine("""
         DeskSpike (S0 spike). Commands:
-          launch notepad|calc|mstsc [--rdp file]   launch + pin a NEW synthetic target (15-min lease)
+          launch pad|notepad|calc|mstsc [--rdp file]   launch + pin a NEW synthetic target (15-min lease)
           status | capture [--method printwindow|wgc|both] [--tag t] [--front]
           type --text T [--mode scan|unicode] [--delay ms] | key --chord ctrl+a | click --frame ID --x X --y Y [--watch wgc|printwindow]
           e1 [--probe T] | e4 [--mode scan|unicode] | e4 --human [--seconds 60] | e5 [--probe T] | e6 [--n 20] | end [--close]
@@ -101,3 +112,9 @@ object Help()
         """);
     return new { help = true };
 }
+
+
+
+
+
+

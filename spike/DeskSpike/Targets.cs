@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Windows.Automation;
 
 namespace DeskSpike;
@@ -17,6 +17,7 @@ internal static class Targets
         Func<IntPtr, bool> match = kind switch
         {
             "notepad" => IsNotepad,
+            "pad" => h => Native.Text(h) == PadWindow.Title,
             "calc" => IsCalc,
             "mstsc" => IsMstsc,
             _ => throw new Refusal($"unknown target kind '{kind}'"),
@@ -32,6 +33,9 @@ internal static class Targets
                 var doc = Evidence.PathFor("notepad-target.txt");
                 File.WriteAllText(doc, "DeskSpike synthetic target\r\n");
                 (file, args) = ("notepad.exe", $"\"{doc}\"");
+                break;
+            case "pad":
+                (file, args) = (Environment.ProcessPath!, "pad");
                 break;
             case "calc":
                 (file, args) = ("calc.exe", "");
@@ -63,7 +67,7 @@ internal static class Targets
         try
         {
             var root = AutomationElement.FromHandle(s.Handle);
-            if (s.Kind == "notepad")
+            if (s.Kind is "notepad" or "pad")
             {
                 var doc = root.FindFirst(TreeScope.Descendants, new OrCondition(
                     new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Document),
@@ -102,3 +106,4 @@ internal static class Targets
         return new { tabCount = names.Count };
     }
 }
+
