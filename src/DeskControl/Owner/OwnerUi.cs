@@ -18,6 +18,7 @@ internal sealed class OwnerUi : IDisposable
     readonly List<Picker> open = [];
     public TargetPin? Pin => Volatile.Read(ref pin);
     public long ClickTime;
+    public bool Alive => thread.IsAlive;
 
     public OwnerUi(Action purge)
     {
@@ -55,7 +56,6 @@ internal sealed class OwnerUi : IDisposable
         var choice = new TaskCompletionSource<Window?>(TaskCreationOptions.RunContinuationsAsynchronously);
         Picker? prompt = null;
         var ticket = picks.Begin();
-        Takeover.Reset();
         glow!.Invoke(() =>
         {
             var p = prompt = new Picker(choice);
@@ -70,6 +70,7 @@ internal sealed class OwnerUi : IDisposable
             TargetPin? next = null;
             if (!picks.TryPublish(ticket, () =>
             {
+                Takeover.Reset();
                 Pin?.Lease.Stop("retargeted");
                 next = new TargetPin(win, lease()) { GlowHandle = glow.Handle, StopHandle = glow.StopHandle };
                 Volatile.Write(ref pin, next);

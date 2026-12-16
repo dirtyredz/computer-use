@@ -70,6 +70,7 @@ internal sealed class Tools(FrameStore store, TimeSpan idle, bool observeOnly, C
                     ui ??= new OwnerUi(() => Cleanup(store.Purge));
                     ui.Pick(() => new Lease(() => Environment.TickCount64, (long)idle.TotalMilliseconds), cancellation);
                 }
+                if (ui is { Alive: false }) throw new Refusal("owner UI stopped, no input until restart", "lost");
                 if (Pin is not { } pin || ended) throw new Refusal("no target: call pick_target, then click the window");
                 using var registration = cancellation.Register(() => pin.Lease.Stop());
                 pin.Lease.Require();
