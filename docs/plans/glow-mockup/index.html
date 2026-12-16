@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pointer glow · desk-control</title>
+<style>
+* { box-sizing:border-box }
+body {
+  --orange:#ff8a33;
+  margin:0; background:#15171b; color:#f5f6f8;
+  font:14px "Segoe UI",system-ui,sans-serif;
+}
+main { max-width:1460px; margin:auto; padding:36px 46px 30px }
+.top { display:flex; align-items:center; gap:10px; color:#bcc1cc; font-weight:600 }
+.top svg { width:21px; height:22px; color:var(--orange) }
+.top b { color:#666d7a }
+.top code { margin-left:auto; display:flex; align-items:center; gap:9px }
+code { font:13px Consolas,monospace }
+code::before { content:""; width:13px; height:13px; background:var(--orange); border-radius:4px }
+h1 { font-size:38px; letter-spacing:-1.3px; margin:17px 0 4px; font-weight:600 }
+p { margin:0; color:#afb5c1; font-size:15px }
+.scroll { overflow:auto }
+.grid { min-width:1120px; display:grid; grid-template-columns:118px repeat(3,1fr); gap:18px; margin-top:28px }
+section { border-top:2px solid #404550; padding:12px 0 2px }
+section:first-child { grid-column:2 }
+section.v36 { border-color:var(--orange) }
+h2 { margin:0 0 6px; display:flex; align-items:center; gap:10px; font-weight:600; font-size:23px }
+strong { color:#ffab6b; background:#39291f; padding:3px 8px; font-size:12px; font-weight:600; border-radius:5px }
+section code { color:#bcc1cc }
+aside { position:sticky; left:0; z-index:1; background:#15171b; padding-top:36px; color:#d3d7df; font-weight:500 }
+aside svg { fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round }
+aside div { height:68px; display:flex; gap:11px; align-items:center }
+aside svg,header svg { width:18px; height:18px; color:#989fac }
+article { border-radius:9px; overflow:hidden; box-shadow:0 0 0 1px #ffffff20 }
+header,footer { display:flex; align-items:center; padding:0 14px; font:12px "Segoe UI",sans-serif }
+header { height:36px; gap:10px; background:#30333b; color:#eef1f6 }
+span { margin-left:auto }
+footer { height:25px; font-size:11px; background:#252831; color:#b6bece }
+.row { height:68px; position:relative; padding:23px 18px; line-height:22px }
+.terminal { background:#0d1119; color:#b9c7dd; font:14px Consolas,monospace }
+.terminal b { color:#87c8fc; font-weight:400 }
+em { font-style:normal; color:#a7dfbf }
+.notes { background:#fff; color:#272a31; font:14px Consolas,monospace }
+.notes header { background:#e7ebf2; color:#222834 }
+.notes footer { color:#50545b; background:#f4f5f7; border-top:1px solid #e5e6eb }
+small { color:#848991; margin-right:16px }
+.v24 { --radius:24px; --alpha:0.26; --blur:4px }
+.v36 { --radius:36px; --alpha:0.32; --blur:6px }
+.v48 { --radius:48px; --alpha:0.38; --blur:8px }
+i { pointer-events:none; position:absolute; left:72%; top:41%; isolation:isolate }
+i svg { display:block; filter:drop-shadow(0 1px 1px #0006) }
+i::before, i::after {
+  position:absolute; z-index:-1; left:6px; top:8px; transform:translate(-50%,-50%);
+  border-radius:50%; box-sizing:border-box;
+}
+.row:not(.stopped) i::before {
+  content:""; width:calc(2 * var(--radius)); aspect-ratio:1;
+  background:radial-gradient(closest-side,var(--orange) 12%,transparent);
+  opacity:var(--alpha); filter:blur(var(--blur));
+}
+.moving i { left:61% }
+.moving i::before { transform:translate(-64%,-50%) rotate(-12deg) scale(1.42,.88) }
+.clicking i::after {
+  content:""; width:calc(var(--radius) + 4px); aspect-ratio:1;
+  border:1.5px solid var(--orange); opacity:.72;
+}
+@media(max-width:1250px) { main { padding:24px 16px } }
+</style>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <path id="arrow" d="M1 1v20l5-5 3.6 8 4-1.9-3.7-8H17Z" stroke="#11151b" stroke-linejoin="round" stroke-width="1.5" fill="white"/>
+  <g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path id="brand" d="M3 2l16 10-7 1 4 7-4 1-4-7-5 5Z" fill="currentColor"/>
+    <path id="s0" d="M4 2l11 9-6 .2L5 16Z"/>
+    <path id="s1" d="M2 9h14m-5-5 5 5-5 5M2 5h4m-4 8h4"/>
+    <g id="s2"><circle cx="9" cy="9" r="7"/><circle cx="9" cy="9" r="2.5"/></g>
+    <rect id="s3" x="3" y="3" width="12" height="12" rx="2"/>
+  </g>
+  <g id="shell"><rect y="2" width="18" height="14" rx="3" fill="#397ad6"/><path d="M4 5l4 4-4 4m5-1h5" stroke="white" fill="none" stroke-width="1.5"/></g>
+  <g id="paper"><rect x="3" y="1" width="12" height="16" rx="2" fill="#86d5f7" stroke="#1577ab"/><path d="M5 5h8M5 8h8M5 11h6" stroke="#166a98"/></g>
+</svg>
+<main>
+  <div class="top"><svg><use href="#brand"/></svg>desk-control <b>/</b> Visual study <code>Command Deck &nbsp;#FF8A33</code></div>
+  <h1>Pointer glow</h1>
+  <p>Compare the halo on dark and light windows. When the agent pauses or stops, only the pointer remains.</p>
+  <div class="scroll">
+  <div class="grid">
+<section class="v24"><h2>24 px</h2><code>Radius 24px &nbsp;·&nbsp; Alpha 0.26 &nbsp;·&nbsp; Blur 4px</code></section>
+<section class="v36"><h2>36 px<strong>Suggested</strong></h2><code>Radius 36px &nbsp;·&nbsp; Alpha 0.32 &nbsp;·&nbsp; Blur 6px</code></section>
+<section class="v48"><h2>48 px</h2><code>Radius 48px &nbsp;·&nbsp; Alpha 0.38 &nbsp;·&nbsp; Blur 8px</code></section>
+<aside><div><svg><use href="#s0"/></svg>Rest</div><div><svg><use href="#s1"/></svg>Moving</div><div><svg><use href="#s2"/></svg>Clicking</div><div><svg><use href="#s3"/></svg>Stopped</div></aside><article class="v24 terminal" aria-label="24 px terminal">
+  <header><svg><use href="#shell"/></svg>PowerShell &nbsp;·&nbsp; DEV-01<span>─　 □　 ✕</span></header>
+  <div class="row rest"><b>PS</b> C:\work&gt; <em>git status</em><i><svg width="19" height="25"><use href="#arrow"/></svg></i></div>
+  <div class="row moving"><b>PS</b> C:\work&gt; <em>git branch</em><i><svg width="19" height="25"><use href="#arrow"/></svg></i></div>
+  <div class="row clicking"><b>PS</b> C:\work&gt; <em>git diff</em><i><svg width="19" height="25"><use href="#arrow"/></svg></i></div>
+  <div class="row stopped"><b>PS</b> C:\work&gt; <em>git log</em><i><svg width="19" height="25"><use href="#arrow"/></svg></i></div>
+  <footer>PowerShell 7.4<span>UTF-8</span></footer>
+</article>
+<article class="v36 terminal" aria-label="36 px terminal">
+  <header><svg><use href="#shell"/></svg>PowerShell &nbsp;·&nbsp; DEV-01<span>─　 □　 ✕</span></header>
+  <div class="row rest"><b>PS</b> C:\work&gt; <em>git status</em><i><svg width="19" height="25"><use href="#arrow"/></svg></i></div>
+  <div class="row moving"><b>PS</b> C:\work&gt; <em>git branch</em><i><svg width="19" height="25"><use href="#arrow"/></svg></i></div>
+  <div class="row clicking"><b>PS</b> C:\work&gt; <em>git diff</em><i><svg width="19" height="25"><use href="#arrow"/></svg></i></div>
+  <div class="row stopped"><b>PS</b> C:\work&gt; <em>git log</em><i><svg width="19" height="25"><use href="#arrow"/></svg></i></div>
+  <footer>PowerShell 7.4<span>UTF-8</span></footer>
+</article>
+<article class="v48 terminal" aria-label="48 px terminal">
+  <header><svg><use href="#shell"/></svg>PowerShell &nbsp;·&nbsp; DEV-01<span>─　 □　 ✕</span></header>
+  <div class="row rest"><b>PS</b> C:\work&gt; <em>git status</em><i><svg width="19" height="25"><use href="#arrow"/></svg></i></div>
+  <div class="row moving"><b>PS</b> C:\work&gt; <em>git branch</em><i><svg width="19" height="25"><use href="#arrow"/></svg></i></div>
+  <div class="row clicking"><b>PS</b> C:\work&gt; <em>git diff</em><i><svg width="19" height="25"><use href="#arrow"/></svg></i></div>
+  <div class="row stopped"><b>PS</b> C:\work&gt; <em>git log</em><i><svg width="19" height="25"><use href="#arrow"/></svg></i></div>
+  <footer>PowerShell 7.4<span>UTF-8</span></footer>
+</article>
+<aside><div><svg><use href="#s0"/></svg>Rest</div><div><svg><use href="#s1"/></svg>Moving</div><div><svg><use href="#s2"/></svg>Clicking</div><div><svg><use href="#s3"/></svg>Stopped</div></aside><article class="v24 notes" aria-label="24 px Notepad">
+  <header><svg><use href="#paper"/></svg>Release notes.txt – Notepad<span>─　 □　 ✕</span></header>
+  <div class="row rest"><small>01</small>Review the latest changes<i><svg width="19" height="25"><use href="#arrow"/></svg></i></div>
+  <div class="row moving"><small>02</small>Check links in the guide<i><svg width="19" height="25"><use href="#arrow"/></svg></i></div>
+  <div class="row clicking"><small>03</small>Update the release date<i><svg width="19" height="25"><use href="#arrow"/></svg></i></div>
+  <div class="row stopped"><small>04</small>Share notes with the team<i><svg width="19" height="25"><use href="#arrow"/></svg></i></div>
+  <footer>Ln 1, Col 1<span>100%　 Windows (CRLF)　 UTF-8</span></footer>
+</article>
+<article class="v36 notes" aria-label="36 px Notepad">
+  <header><svg><use href="#paper"/></svg>Release notes.txt – Notepad<span>─　 □　 ✕</span></header>
+  <div class="row rest"><small>01</small>Review the latest changes<i><svg width="19" height="25"><use href="#arrow"/></svg></i></div>
+  <div class="row moving"><small>02</small>Check links in the guide<i><svg width="19" height="25"><use href="#arrow"/></svg></i></div>
+  <div class="row clicking"><small>03</small>Update the release date<i><svg width="19" height="25"><use href="#arrow"/></svg></i></div>
+  <div class="row stopped"><small>04</small>Share notes with the team<i><svg width="19" height="25"><use href="#arrow"/></svg></i></div>
+  <footer>Ln 1, Col 1<span>100%　 Windows (CRLF)　 UTF-8</span></footer>
+</article>
+<article class="v48 notes" aria-label="48 px Notepad">
+  <header><svg><use href="#paper"/></svg>Release notes.txt – Notepad<span>─　 □　 ✕</span></header>
+  <div class="row rest"><small>01</small>Review the latest changes<i><svg width="19" height="25"><use href="#arrow"/></svg></i></div>
+  <div class="row moving"><small>02</small>Check links in the guide<i><svg width="19" height="25"><use href="#arrow"/></svg></i></div>
+  <div class="row clicking"><small>03</small>Update the release date<i><svg width="19" height="25"><use href="#arrow"/></svg></i></div>
+  <div class="row stopped"><small>04</small>Share notes with the team<i><svg width="19" height="25"><use href="#arrow"/></svg></i></div>
+  <footer>Ln 1, Col 1<span>100%　 Windows (CRLF)　 UTF-8</span></footer>
+</article>
+  </div>
+  </div>
+</main>
+</html>
