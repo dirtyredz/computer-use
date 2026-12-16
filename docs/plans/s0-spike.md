@@ -16,3 +16,6 @@ Owner decision (verbatim via Skippy): "Computer-use: approve the plan direction 
 - Out of scope: MCP wiring, CD changes, multi-monitor/DPI, product architecture, any work system.
 - Timebox: 1 working day, stop with findings. Fast gate: `dotnet build`.
 - Validation: none (feasibility spike; findings report is the deliverable; product validation comes at S1/S2).
+
+## Added 2026-12-16
+Harness capture accepts only the pinned HWND; full-screen/desktop capture refused in code with a test (Skippy request after an S0 slip). See computer-use.md guardrails.
