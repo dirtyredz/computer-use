@@ -12,4 +12,4 @@ The whole screen (all monitors). No window is picked: the first tool call starts
 - `type(text,newline)` accepts up to 4096 UTF-16 units and defaults to `shift_enter`. Use `enter` only where it inserts a line. Use a separate `key` call for Enter/send. Review the returned frame for Unicode. Refused while CapsLock is on (an RDP guest follows host lock keys and would type inverted case) unless `allowCapsLock:true`.
 - `wait_settled(timeout)` accepts 250–15000 ms. `status` probes the target and reports `caps_lock`, `num_lock`, `scroll_lock` and `observe_only`. `end` revokes control and removes frames.
 - The pointer glows and shows a ring on click. The idle countdown appears only in tool results.
-- Stop: grab the mouse twice or click the orange Stop button (a silent chord fallback remains). Stopping hides the glow and deletes the session frames; the next tool call resumes.
+- Grab the mouse twice or click anywhere on the **Agent active | Stop** capsule at the top center of the primary monitor. Stopping hides the capsule and glow and deletes session frames. The next tool call resumes control.

@@ -51,6 +51,41 @@ var changed = new byte[1024];
 changed.AsSpan(0, 300).Fill(1);
 Check(!ScreenGuard.Stable(new byte[1024], changed), "unstable pixels");
 
+var beacon = StopPill.Placement(new(0, 0, 1920, 1080), 96);
+Check(beacon == new Rectangle(854, 13, 212, 40), "Beacon centered on primary with top gap");
+Check(StopPill.Placement(new(-1600, -100, 1601, 900), 120) == new Rectangle(-932, -84, 265, 50),
+    "Beacon scales size and gap at 125% with monitor offset");
+Check(StopPill.Hit(beacon.Size, new(25, 20)) && StopPill.Hit(beacon.Size, new(185, 20)),
+    "both status and Stop are clickable");
+Check(!StopPill.Hit(beacon.Size, new(2, 2)) && !StopPill.Hit(beacon.Size, new(212, 20))
+    && !StopPill.Hit(new(424, 80), new(420, 79)), "Beacon excludes transparent corners and outside edges");
+int stopClicks = 0;
+var pill = new PillInteraction(() => stopClicks++);
+pill.Reset(true);
+Check(pill.State == PillState.Rest, "Beacon starts at rest");
+pill.Move(true);
+Check(pill.State == PillState.Hover, "Beacon hover");
+pill.Down(true);
+Check(pill.State == PillState.Pressed, "Beacon pressed");
+pill.Up(true);
+pill.Up(true);
+Check(stopClicks == 1 && pill.State == PillState.Hover, "Beacon fires once per click");
+pill.Down(true);
+pill.Up(false);
+Check(stopClicks == 1 && pill.State == PillState.Rest, "release outside cancels Stop");
+pill.Down(true);
+pill.Reset(false);
+pill.Up(true);
+Check(stopClicks == 1 && pill.State == PillState.Hidden, "hiding cancels pending Stop");
+using (var rest = StopPill.Render(beacon.Size, PillState.Rest, 0))
+using (var pulse = StopPill.Render(beacon.Size, PillState.Rest, 800))
+{
+    Check(rest.Size == beacon.Size && rest.GetPixel(0, 0).A == 0 && rest.GetPixel(147, 20).A == 255,
+        "Beacon renders a solid icon and transparent corners off-screen");
+    Check(rest.GetPixel(31, 20) != pulse.GetPixel(31, 20) && rest.GetPixel(147, 20) == pulse.GetPixel(147, 20),
+        "Beacon pulse changes the dot halo and leaves Stop steady");
+}
+
 var chord = new StopChord();
 const uint scroll = StopChord.VkFinal;
 Check(!chord.Feed(8, true, true, true, true).Trip, "backspace no longer stops");

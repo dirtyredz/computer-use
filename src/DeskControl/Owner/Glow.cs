@@ -3,16 +3,12 @@ using System.Runtime.InteropServices;
 
 namespace DeskControl.Owner;
 
-internal sealed class Glow : PassiveForm
+internal sealed class Glow : LayeredForm
 {
     const int Center = 80;
     readonly System.Windows.Forms.Timer timer = new() { Interval = 32 };
     readonly OwnerUi ui;
-    readonly PassiveForm stopButton = new()
-    {
-        FormBorderStyle = FormBorderStyle.None, ShowInTaskbar = false,
-        StartPosition = FormStartPosition.Manual, Bounds = new(0, 0, 90, 28)
-    };
+    readonly StopPill stopButton;
     readonly Bitmap halo = Halo();
     Point? last;
     long motion;
@@ -24,14 +20,9 @@ internal sealed class Glow : PassiveForm
     public Glow(OwnerUi ui)
     {
         this.ui = ui;
-        FormBorderStyle = FormBorderStyle.None;
-        ShowInTaskbar = false;
-        StartPosition = FormStartPosition.Manual;
         Bounds = new(-500, -500, 160, 160);
         if (!SetWindowDisplayAffinity(Handle, 0x11)) throw new Refusal("capture exclusion failed");
-        var stop = new Button { Dock = DockStyle.Fill, Text = "Stop", BackColor = Color.FromArgb(255, 138, 51) };
-        stop.Click += (_, _) => ui.StopPressed();
-        stopButton.Controls.Add(stop);
+        stopButton = new StopPill(ui.StopPressed);
         StopHandle = stopButton.Handle;
         if (!SetWindowDisplayAffinity(StopHandle, 0x11)) throw new Refusal("capture exclusion failed");
         timer.Tick += (_, _) => RefreshGlow();
@@ -41,7 +32,7 @@ internal sealed class Glow : PassiveForm
 
     protected override CreateParams CreateParams
     {
-        get { var cp = base.CreateParams; cp.ExStyle |= 0x80020; return cp; }
+        get { var cp = base.CreateParams; cp.ExStyle |= 0x20; return cp; }
     }
 
     static Bitmap Halo()
@@ -91,10 +82,11 @@ internal sealed class Glow : PassiveForm
         try
         {
             Session.Desktop();
-            if (!Visible) { Show(); stopButton.Show(this); }
+            if (!Visible) Show();
+            long now = Environment.TickCount64;
+            stopButton.RefreshPill(this, now);
             if (!Native.GetCursorPos(out var p)) throw new Refusal("no cursor");
             var pos = new Point(p.X, p.Y);
-            long now = Environment.TickCount64;
             if (last is Point old && pos != old)
             {
                 motion = now;
@@ -126,7 +118,24 @@ internal sealed class Glow : PassiveForm
         catch { pin.Lease.Stop("indicator failed"); }
     }
 
-    void Present(Bitmap image, Point location)
+    [DllImport("user32.dll")] static extern bool SetWindowDisplayAffinity(nint h, uint affinity);
+}
+
+internal abstract class LayeredForm : PassiveForm
+{
+    protected LayeredForm()
+    {
+        FormBorderStyle = FormBorderStyle.None;
+        ShowInTaskbar = false;
+        StartPosition = FormStartPosition.Manual;
+    }
+
+    protected override CreateParams CreateParams
+    {
+        get { var cp = base.CreateParams; cp.ExStyle |= 0x80000; return cp; }
+    }
+
+    protected void Present(Bitmap image, Point location)
     {
         var dc = CreateCompatibleDC(0);
         var bmp = image.GetHbitmap(Color.FromArgb(0));
@@ -142,7 +151,6 @@ internal sealed class Glow : PassiveForm
         finally { SelectObject(dc, old); DeleteObject(bmp); DeleteDC(dc); }
     }
 
-    [DllImport("user32.dll")] static extern bool SetWindowDisplayAffinity(nint h, uint affinity);
     [DllImport("user32.dll")] static extern bool UpdateLayeredWindow(nint h, nint dest, ref Point pos, ref Size size,
         nint source, ref Point origin, uint key, ref uint blend, uint flags);
     [DllImport("gdi32.dll")] static extern nint CreateCompatibleDC(nint source);
