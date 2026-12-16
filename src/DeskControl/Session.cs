@@ -6,6 +6,10 @@ namespace DeskControl;
 internal sealed class Session(Lease lease)
 {
     public Lease Lease => lease;
+    bool chord;
+
+    /// <summary>The owner ended this session on purpose (Stop pill, mouse takeover or stop chord), not idle expiry or a tool error.</summary>
+    public bool OwnerStopped => chord || lease.Reason is Lease.StoppedByButton or Lease.OwnerTakeover;
 
     /// <summary>
     /// Stop chord pressed (silent fallback). The owner's physical modifiers are still down, so release them
@@ -13,6 +17,7 @@ internal sealed class Session(Lease lease)
     /// </summary>
     public void StopByChord(Action<Action>? queue = null, Action? release = null)
     {
+        chord = true;
         lease.Stop();
         release ??= Input.ReleaseStopModifiers;
         if (queue != null) queue(release);

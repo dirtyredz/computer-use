@@ -524,4 +524,81 @@ Check(take.Count == 3, "injected events extend the window");
     Input.OwnerModifiersHeld = () => false;
     Typing.Pause = Thread.Sleep;
 }
+{
+    using var parityStore = new FrameStore(project);
+    using var parityTools = new Tools(parityStore, TimeSpan.FromMinutes(30), false);
+    var handler = new McpServer(parityTools);
+    Check(handler.Handle("""{"jsonrpc":"2.0","id":1,"method":"tools/list"}""").Result!.Contains("Initialize first"), "Handle: tools/list before initialize is refused");
+    var init = JsonSerializer.Deserialize<JsonElement>(handler.Handle("""{"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}""").Result!);
+    Check(init.GetProperty("result").GetProperty("serverInfo").GetProperty("name").GetString() == "desk-control" && init.GetProperty("id").GetInt32() == 2, "Handle: initialize");
+    Check(handler.Handle("""{"jsonrpc":"2.0","method":"notifications/initialized"}""").Result == null, "Handle: notification has no reply");
+    var list = JsonSerializer.Deserialize<JsonElement>(handler.Handle("""{"jsonrpc":"2.0","id":3,"method":"tools/list"}""").Result!);
+    Check(list.GetProperty("result").GetProperty("tools").GetArrayLength() == Catalog.All.Length, "Handle: tools/list");
+    Check(handler.Handle("{bad").Result!.Contains("-32700"), "Handle: parse error");
+    handler.Shutdown();
+}
+{
+    var ownerStoppedField = typeof(Tools).GetField("ui", BindingFlags.NonPublic | BindingFlags.Instance)!;
+    string StatusAfterStop(bool sticky)
+    {
+        using var stickyStore = new FrameStore(project);
+        using var stickyTools = new Tools(stickyStore, TimeSpan.FromMinutes(30), false) { StickyOwnerStop = sticky };
+        var none = JsonSerializer.SerializeToElement(new { });
+        stickyTools.Call("status", none, CancellationToken.None);
+        ((OwnerUi)ownerStoppedField.GetValue(stickyTools)!).StopPressed();
+        return JsonSerializer.Serialize(stickyTools.Call("status", none, CancellationToken.None));
+    }
+    Check(StatusAfterStop(true).Contains("owner stopped control"), "sticky stop: next session is refused in HTTP mode");
+    Check(!StatusAfterStop(false).Contains("owner stopped control"), "stdio mode: next call after Stop starts a new session");
+}
+{
+    var tokenPath = Path.Combine(project, "token.txt");
+    File.WriteAllText(tokenPath, "s3cret-token\n");
+    int port;
+    using (var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0))
+    {
+        probe.Start();
+        port = ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
+    }
+    var start = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "desk-control.exe"))
+        { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = project };
+    foreach (var a in new[] { "--http", port.ToString(), "--token-file", tokenPath, "--project", project }) start.ArgumentList.Add(a);
+    using var child = Process.Start(start)!;
+    using var client = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(8) };
+    var url = $"http://127.0.0.1:{port}/mcp";
+    System.Net.Http.HttpRequestMessage Post(string path, string? token, string body) => new(System.Net.Http.HttpMethod.Post, $"http://127.0.0.1:{port}{path}")
+    {
+        Content = new System.Net.Http.StringContent(body, System.Text.Encoding.UTF8, "application/json"),
+        Headers = { Authorization = token == null ? null : new("Bearer", token) }
+    };
+    try
+    {
+        const string initialize = """{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}""";
+        var up = false;
+        for (int i = 0; i < 50 && !up; i++)
+        {
+            try { up = (int)client.Send(Post("/mcp", null, initialize)).StatusCode == 401; }
+            catch (System.Net.Http.HttpRequestException) { Thread.Sleep(100); }
+        }
+        Check(up, "http: no token is 401");
+        Check((int)client.Send(Post("/mcp", "wrong", initialize)).StatusCode == 401, "http: wrong token is 401");
+        var ok = client.Send(Post("/mcp", "s3cret-token", initialize));
+        Check((int)ok.StatusCode == 200 && ok.Content.ReadAsStringAsync().Result.Contains("desk-control"), "http: initialize with token");
+        Check((int)client.Send(Post("/mcp", "s3cret-token", """{"jsonrpc":"2.0","method":"notifications/initialized"}""")).StatusCode == 202, "http: notification is 202");
+        var tools = client.Send(Post("/mcp", "s3cret-token", """{"jsonrpc":"2.0","id":2,"method":"tools/list"}""")).Content.ReadAsStringAsync().Result;
+        Check(tools.Contains("pick_target") && tools.Contains("screenshot"), "http: tools/list");
+        var shot = client.Send(Post("/mcp", "s3cret-token", """{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"screenshot","arguments":{"scale":0.1}}}""")).Content.ReadAsStringAsync().Result;
+        Check(shot.Contains("target_state") && shot.Contains("ok"), "http: screenshot call");
+        var get = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get, url) { Headers = { Authorization = new("Bearer", "s3cret-token") } };
+        Check((int)client.Send(get).StatusCode == 405, "http: GET is 405");
+        Check((int)client.Send(Post("/stop", null, "")).StatusCode == 401 && !child.HasExited, "http: /stop without token is refused");
+        Check((int)client.Send(Post("/stop", "s3cret-token", "")).StatusCode == 200, "http: /stop accepted");
+        Check(child.WaitForExit(8000) && child.ExitCode == 0, "http: clean exit after /stop");
+    }
+    finally
+    {
+        if (!child.HasExited) { child.Kill(); child.WaitForExit(); }
+    }
+    Check(!Directory.EnumerateDirectories(root).Any(), "http: cleanup after /stop leaves no frames");
+}
 Console.WriteLine($"{count} checks passed");

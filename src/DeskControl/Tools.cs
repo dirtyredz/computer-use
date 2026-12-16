@@ -11,6 +11,9 @@ internal sealed class Tools(FrameStore store, TimeSpan idle, bool observeOnly) :
     Session? Current => ui?.Current;
     Frame? latest;
     volatile bool ended;
+
+    /// <summary>HTTP mode: once the owner stopped the last session, refuse to start another (stdio keeps restarting).</summary>
+    public bool StickyOwnerStop { get; init; }
     readonly CleanupGuard cleanup = new(store.Purge);
 
     public void Dispose()
@@ -63,6 +66,7 @@ internal sealed class Tools(FrameStore store, TimeSpan idle, bool observeOnly) :
                 if (ended) throw new Refusal("session ended") { Code = "ended" };
                 ui ??= new OwnerUi(() => cleanup.Run(store.Purge));
                 if (!ui.Alive) throw new Refusal("owner UI stopped, no input until restart", "lost") { Code = "ui:dead" };
+                if (StickyOwnerStop && Current is { OwnerStopped: true }) throw new Refusal("owner stopped control; do not start another session until the owner re-enables it", "lost") { Code = "owner:stopped" };
                 var session = ui.Begin(() => new Lease(() => Environment.TickCount64, (long)idle.TotalMilliseconds));
                 if (!cleanup.Recover()) throw new Refusal("frame cleanup failed, no screenshots until stale frames can be deleted", "lost") { Code = "cleanup:failed" };
                 using var registration = cancellation.Register(() => session.Lease.Stop());
