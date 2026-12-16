@@ -3,8 +3,9 @@
 namespace DeskControl;
 
 /// <summary>
-/// The only SendInput caller. Every key or click is ONE atomic SendInput batch containing its own
-/// down AND up events, so a stop between batches can never leave a key or button held.
+/// The only SendInput caller. Every key is ONE atomic SendInput batch containing its own down AND up events.
+/// A click is a down batch, a short hold, then an up batch that is always sent (and retried), so a stop
+/// can never leave a button held.
 /// </summary>
 internal static class Input
 {
@@ -21,7 +22,17 @@ internal static class Input
     /// <summary>Millisecond clock for the pass-through window; tests replace it.</summary>
     internal static Func<long> Clock = () => Environment.TickCount64;
 
+    /// <summary>
+    /// How long the button stays down on a click. A press and release landing in one game frame make Unity
+    /// widgets that poll GetMouseButtonDown/Up each frame toggle twice (no change); 80 ms spans 2+ frames at 30 fps.
+    /// </summary>
+    internal const int ClickHoldMs = 80;
+
+    /// <summary>Waits out the click hold; tests replace it.</summary>
+    internal static Action<int> Sleep = Thread.Sleep;
+
     static long injectingUntil;
+    static bool holding;
 
     /// <summary>True while our own mouse batch is being injected (and briefly after), so the Beacon pill never receives it.</summary>
     internal static bool Injecting => Volatile.Read(ref injectingUntil) > Clock();
@@ -31,7 +42,7 @@ internal static class Input
     {
         Volatile.Write(ref injectingUntil, long.MaxValue);
         try { return Injector(batch); }
-        finally { Volatile.Write(ref injectingUntil, Clock() + PassthroughTailMs); }
+        finally { if (!holding) Volatile.Write(ref injectingUntil, Clock() + PassthroughTailMs); }
     }
 
     static readonly int Size = Marshal.SizeOf<Native.INPUT>();
@@ -44,10 +55,33 @@ internal static class Input
     /// (a Refusal aborts it), and on a short insertion releases every key/button left down.
     /// Unavoidable residual: focus can still change in the microseconds between the gate and the injector.
     /// </summary>
-    static void Send(Action<Native.POINT?> gate, Native.INPUT[] batch, Native.POINT? at = null)
+    static void Send(Action<Native.POINT?> gate, Native.INPUT[] batch, Native.POINT? at = null, Native.INPUT[]? release = null)
     {
         if (OwnerModifiersHeld()) throw new Refusal("owner is holding a modifier key, release it and retry", "covered");
         gate(at);
+        if (release == null) { Deliver(batch); return; }
+        holding = true;
+        Volatile.Write(ref injectingUntil, long.MaxValue);
+        try
+        {
+            Deliver(batch);
+            Sleep(ClickHoldMs);
+            var sent = (int)Inject(release);
+            if (sent < release.Length)
+            {
+                Release(release[sent..]);
+                throw new Refusal("short delivery");
+            }
+        }
+        finally
+        {
+            holding = false;
+            Volatile.Write(ref injectingUntil, Clock() + PassthroughTailMs);
+        }
+    }
+
+    static void Deliver(Native.INPUT[] batch)
+    {
         var n = Inject(batch);
         if (n < batch.Length)
         {
@@ -125,6 +159,8 @@ internal static class Input
         Native.INPUT M(uint f) => new() { type = Native.INPUT_MOUSE, u = new Native.InputUnion { mi = new Native.MOUSEINPUT { dx = nx, dy = ny, dwFlags = f | abs, dwExtraInfo = Tag } } };
         var action = M(0x0800);
         action.u.mi.mouseData = unchecked((uint)(-120 * wheel));
-        Send(gate, wheel == 0 ? [M(Native.MOUSEEVENTF_MOVE), M(Native.MOUSEEVENTF_LEFTDOWN), M(Native.MOUSEEVENTF_LEFTUP)] : [M(Native.MOUSEEVENTF_MOVE), action], new Native.POINT { X = x, Y = y });
+        var at = new Native.POINT { X = x, Y = y };
+        if (wheel == 0) Send(gate, [M(Native.MOUSEEVENTF_MOVE), M(Native.MOUSEEVENTF_LEFTDOWN)], at, [M(Native.MOUSEEVENTF_LEFTUP)]);
+        else Send(gate, [M(Native.MOUSEEVENTF_MOVE), action], at);
     }
 }
