@@ -43,7 +43,8 @@ function Test-RemoteRoom {
 function Invoke-OnBuildHost([string]$ScriptName, [string]$ArgLine) {
     $sshOpt = @('-o', 'LogLevel=ERROR', '-o', 'ServerAliveInterval=30')
     & ssh @sshOpt build-host "New-Item -ItemType Directory -Force '$($script:RemoteRoot)\scripts' | Out-Null" | Out-Host
-    & scp -q @sshOpt (Join-Path $PSScriptRoot '*.ps1') "build-host:G:/computer-use-ci/scripts/"
+    $files = (Get-ChildItem -Path $PSScriptRoot -Filter '*.ps1').FullName
+    & scp -q @sshOpt @files "build-host:G:/computer-use-ci/scripts/"
     if ($LASTEXITCODE -ne 0) { throw 'scp to build-host failed' }
     & ssh @sshOpt build-host "& '$($script:RemoteRoot)\scripts\$ScriptName' $ArgLine" | Out-Host
     $LASTEXITCODE
