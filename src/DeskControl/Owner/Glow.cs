@@ -17,7 +17,6 @@ internal sealed class Glow : PassiveForm
     Point? last;
     long motion;
     float angle;
-    int seconds = -1;
     bool animating, stopped;
     Session? current;
     public nint StopHandle { get; }
@@ -77,7 +76,7 @@ internal sealed class Glow : PassiveForm
         {
             current = pin;
             stopped = false;
-            seconds = -1;
+            last = null;
         }
         if (pin == null) return;
         if (pin.Lease.Reason != null)
@@ -103,10 +102,9 @@ internal sealed class Glow : PassiveForm
             }
             double pulse = (now - Interlocked.Read(ref ui.ClickTime)) / 360d;
             bool moving = now - motion < 100, active = moving || pulse < 1;
-            if (!active && !animating && pos == last && seconds == pin.Lease.Remaining) return;
+            if (!active && !animating && pos == last) return;
             last = pos;
             animating = active;
-            seconds = pin.Lease.Remaining;
             using var frame = new Bitmap(160, 160, PixelFormat.Format32bppPArgb);
             using (var g = Graphics.FromImage(frame))
             {
@@ -121,9 +119,6 @@ internal sealed class Glow : PassiveForm
                     float r = (float)(12 + 22 * pulse);
                     g.DrawEllipse(pen, Center - r, Center - r, 2 * r, 2 * r);
                 }
-                int x = p.X < 80 ? 92 : 10, y = p.Y < 80 ? 120 : 14;
-                g.FillRectangle(Brushes.Black, x, y, 56, 22);
-                g.DrawString($"{seconds / 60:00}:{seconds % 60:00}", SystemFonts.MessageBoxFont!, Brushes.Orange, x + 4, y + 2);
             }
             Present(frame, new Point(pos.X - Center, pos.Y - Center));
         }

@@ -11,4 +11,5 @@ The whole screen (all monitors). No window is picked: the first tool call starts
 - `scroll(amount)` uses signed wheel notches, positive down. `scroll_to_end` stops on unchanged pixels or after 20 steps. Both return a settled frame. Default parking is the client center. Pass frame_id, x and y together to select safe content.
 - `type(text,newline)` accepts up to 4096 UTF-16 units and defaults to `shift_enter`. Use `enter` only where it inserts a line. Use a separate `key` call for Enter/send. Review the returned frame for Unicode. Refused while CapsLock is on (an RDP guest follows host lock keys and would type inverted case) unless `allowCapsLock:true`.
 - `wait_settled(timeout)` accepts 250–15000 ms. `status` probes the target and reports `caps_lock`, `num_lock`, `scroll_lock` and `observe_only`. `end` revokes control and removes frames.
+- The pointer glows and shows a ring on click. The idle countdown appears only in tool results.
 - Stop: grab the mouse twice or click the orange Stop button (a silent chord fallback remains). Stopping hides the glow and deletes the session frames; the next tool call resumes.

@@ -23,13 +23,12 @@ void Refuses(Action attempt, string test, string? state = null)
 
 long time = 1000;
 var lease = new Lease(() => time, 1_800_000);
-Check(lease.Remaining == 1800, "30 minute idle timeout");
 time += 1_799_999;
 lease.Require();
-Check(lease.Remaining == 1, "idle countdown");
 lease.Touch();
-Check(lease.Remaining == 1800, "any action resets idle");
-time += 1_800_000;
+time += 1_799_999;
+Check(lease.Reason == null, "action renews the full 30 minute idle period");
+time++;
 Refuses(lease.Require, "idle expiry");
 Check(lease.Reason == Lease.IdleTimeout, "idle reason");
 lease.Touch();
