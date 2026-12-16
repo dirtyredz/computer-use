@@ -7,6 +7,7 @@ internal static class PrintWindowCapture
 {
     public static Frame Take(IntPtr hwnd, string tag)
     {
+        CaptureGate.Require(hwnd);
         var f = Frame.Start("printwindow", tag, hwnd);
         var t = Clock.Ms;
         try

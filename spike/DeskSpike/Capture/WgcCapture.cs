@@ -84,6 +84,7 @@ internal static unsafe class WgcCapture
 
     public static Frame Take(IntPtr hwnd, string tag, int timeoutMs = 1500)
     {
+        CaptureGate.Require(hwnd);
         var f = Frame.Start("wgc", tag, hwnd);
         var t = Clock.Ms;
         try

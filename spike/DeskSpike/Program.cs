@@ -2,6 +2,13 @@
 
 // S0 feasibility spike harness. Synthetic targets only; evidence to <main checkout>/.tmp/s0/.
 var cmd = args.Length > 0 ? args[0] : "help";
+if (cmd == "selftest")
+{
+    var (passed, cases) = DeskSpike.Capture.CaptureSelfTest.Run();
+    Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(cases, Evidence.Json));
+    Console.WriteLine(passed ? "SELFTEST OK" : "SELFTEST FAILED");
+    return passed ? 0 : 1;
+}
 if (cmd == "pad") { var t = new Thread(() => PadWindow.Run(args.Contains("--stealer") ? PadWindow.StealerTitle : PadWindow.Title)); t.SetApartmentState(ApartmentState.STA); t.Start(); t.Join(); return 0; }
 string? Opt(string name) { var i = Array.IndexOf(args, "--" + name); return i >= 0 && i + 1 < args.Length ? args[i + 1] : null; }
 bool Flag(string name) => args.Contains("--" + name);
@@ -106,6 +113,7 @@ object Help()
           launch pad|notepad|calc|mstsc [--rdp file]   launch + pin a NEW synthetic target (15-min lease)
           status | capture [--method printwindow|wgc|both] [--tag t] [--front]
           type --text T [--mode scan|unicode] [--delay ms] | key --chord ctrl+a | click --frame ID --x X --y Y [--watch wgc|printwindow]
+          selftest   prove capture refuses screen/desktop/shell/unpinned windows (exit 1 on failure)
           e1 [--probe T] | e4 [--mode scan|unicode] | e4 --human [--seconds 60] | e5 [--probe T] | e6 [--n 20] | end [--close]
         Input commands confirm per action on the console (y/N). --auto-confirm is TEST-ONLY (Notepad/Calculator/mstsc
         targets only, marked in evidence). --front lets the harness bring the pinned target to the foreground.

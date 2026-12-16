@@ -24,6 +24,7 @@ internal sealed class Session
 
     public static Session Pin(IntPtr hwnd, string kind)
     {
+        Capture.CaptureGate.RefuseShellOrInvalid(hwnd);
         Native.GetWindowThreadProcessId(hwnd, out var pid);
         var now = DateTime.UtcNow;
         var s = new Session
