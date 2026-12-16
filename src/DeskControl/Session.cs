@@ -6,7 +6,6 @@ namespace DeskControl;
 internal sealed class Session(Lease lease)
 {
     public Lease Lease => lease;
-    public nint GlowHandle, StopHandle;
 
     /// <summary>
     /// Stop chord pressed (silent fallback). The owner's physical modifiers are still down, so release them

@@ -4,26 +4,20 @@ using DeskControl.Owner;
 
 namespace DeskControl;
 
-internal sealed class Tools(FrameStore store, TimeSpan idle, bool observeOnly, CancellationToken cancellation) : IDisposable
+internal sealed class Tools(FrameStore store, TimeSpan idle, bool observeOnly) : IDisposable
 {
     static readonly HashSet<string> InputTools = ["type", "click", "key", "scroll", "scroll_to_end"];
     OwnerUi? ui;
     Session? Current => ui?.Current;
     Frame? latest;
     volatile bool ended;
-    volatile bool cleanupFailed;
-
-    void Cleanup(Action clean)
-    {
-        try { clean(); }
-        catch { cleanupFailed = true; }
-    }
+    readonly CleanupGuard cleanup = new(store.Purge);
 
     public void Dispose()
     {
         ended = true;
         ui?.Dispose();
-        Cleanup(store.Dispose);
+        cleanup.Run(store.Dispose);
     }
 
     public static object Result(string state, string? error, Lease? lease = null,
@@ -43,7 +37,7 @@ internal sealed class Tools(FrameStore store, TimeSpan idle, bool observeOnly, C
     internal static Point MapPoint(Frame? frame, Rectangle screen, int x, int y) =>
         frame?.Map(x, y) ?? new(screen.X + x, screen.Y + y);
 
-    public object Call(string name, JsonElement args)
+    public object Call(string name, JsonElement args, CancellationToken cancellation)
     {
         var started = Environment.TickCount64;
         var tool = Catalog.All.FirstOrDefault(t => t.name == name);
@@ -66,9 +60,10 @@ internal sealed class Tools(FrameStore store, TimeSpan idle, bool observeOnly, C
             {
                 cancellation.ThrowIfCancellationRequested();
                 if (ended) throw new Refusal("session ended") { Code = "ended" };
-                ui ??= new OwnerUi(() => Cleanup(store.Purge));
+                ui ??= new OwnerUi(() => cleanup.Run(store.Purge));
                 if (!ui.Alive) throw new Refusal("owner UI stopped, no input until restart", "lost") { Code = "ui:dead" };
                 var session = ui.Begin(() => new Lease(() => Environment.TickCount64, (long)idle.TotalMilliseconds));
+                if (!cleanup.Recover()) throw new Refusal("frame cleanup failed, no screenshots until stale frames can be deleted", "lost") { Code = "cleanup:failed" };
                 using var registration = cancellation.Register(() => session.Lease.Stop());
                 session.Lease.Require();
                 session.Lease.Touch();
@@ -181,7 +176,6 @@ internal sealed class Tools(FrameStore store, TimeSpan idle, bool observeOnly, C
         fields["interference_count"] = ui?.Takeover.Count ?? 0;
         try { store.Record(tool?.name ?? "unknown", Environment.TickCount64 - started, state, text, x, y, amount, Current?.Lease.Age, code); }
         catch { Current?.Lease.Stop(); return Result("lost", "log unavailable"); }
-        if (cleanupFailed) return Result("lost", "frame cleanup failed");
         if (state == "ok" && Current?.Lease.Reason is string reason) return Result("lost", reason, Current.Lease);
         return Result(state, error, Current?.Lease, fields, image);
     }

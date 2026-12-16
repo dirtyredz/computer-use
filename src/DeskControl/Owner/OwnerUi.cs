@@ -52,8 +52,9 @@ internal sealed class OwnerUi : IDisposable
     public Session Begin(Func<Lease> lease)
     {
         if (Current is { Lease.Reason: null } live) return live;
+        if (Current != null) purge();
         Takeover.Reset();
-        var next = new Session(lease()) { GlowHandle = glow!.Handle, StopHandle = glow.StopHandle };
+        var next = new Session(lease());
         Volatile.Write(ref session, next);
         stop!.Reinstall();
         return next;

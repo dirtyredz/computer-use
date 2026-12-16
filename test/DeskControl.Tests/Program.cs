@@ -152,6 +152,37 @@ File.WriteAllText(Path.Combine(abandoned, ".active"), "");
 File.WriteAllBytes(Path.Combine(abandoned, Guid.NewGuid().ToString("N") + ".png"), [1]);
 using (var reaper = new FrameStore(project)) Check(!Directory.Exists(abandoned), "startup reaper");
 
+{
+    int attempts = 0;
+    bool fails = true;
+    var guard = new CleanupGuard(() => { attempts++; if (fails) throw new IOException("locked"); });
+    Check(guard.Recover() && attempts == 0, "no failed purge, nothing to retry");
+    guard.Run(() => throw new IOException("locked"));
+    Check(!guard.Recover() && attempts == 1, "call refused while the retry still fails");
+    fails = false;
+    Check(guard.Recover() && attempts == 2, "next call retries the purge and recovers");
+    Check(guard.Recover() && attempts == 2, "recovered flag stays cleared");
+}
+using (var locked = new FrameStore(project))
+{
+    var held = locked.Save([1]);
+    using (File.Open(held, FileMode.Open, FileAccess.Read, FileShare.None))
+        try { locked.Purge(); throw new InvalidOperationException("purge of a locked frame succeeded"); } catch (IOException) { Check(true, "locked frame fails the purge"); }
+    locked.Purge();
+    Check(!File.Exists(held), "a retried purge deletes the frame that failed");
+}
+{
+    int purges = 0;
+    using var owner = new OwnerUi(() => purges++);
+    var first = owner.Begin(() => new Lease(() => time, 1_800_000));
+    Check(owner.Begin(() => new Lease(() => time, 1_800_000)) == first && purges == 0, "live session is reused without a purge");
+    first.Lease.Stop();
+    var second = owner.Begin(() => new Lease(() => time, 1_800_000));
+    Check(second != first && purges == 1, "starting control after a stop purges the stopped session's frames");
+}
+
+Action<string> Raw = _ => { };
+Func<string?> ReadRaw = () => null;
 void Serve(string test, string[] arguments, Action<Func<int, string, object, JsonElement>> body)
 {
     var start = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "desk-control.exe"))
@@ -161,6 +192,8 @@ void Serve(string test, string[] arguments, Action<Func<int, string, object, Jso
     };
     foreach (var a in arguments.Concat(["--project", project])) start.ArgumentList.Add(a);
     using var child = Process.Start(start)!;
+    Raw = child.StandardInput.WriteLine;
+    ReadRaw = () => child.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(8)).GetAwaiter().GetResult();
     try
     {
         JsonElement Request(int id, string method, object parameters)
@@ -193,6 +226,24 @@ Serve("default", [], request =>
         Text(denied).Contains("path") && !denied.GetProperty("isError").GetBoolean(), "screenshot works with no pick");
     var bad = request(4, "tools/call", new { name = "screenshot", arguments = new { hwnd = 0 } });
     Check(bad.GetProperty("isError").GetBoolean(), "arbitrary HWND rejected");
+});
+Serve("cancel", [], request =>
+{
+    bool Shot(int id) => !request(id, "tools/call", new { name = "screenshot", arguments = new { scale = 0.1 } }).GetProperty("isError").GetBoolean();
+    string Cancel(int id) => JsonSerializer.Serialize(new { jsonrpc = "2.0", method = "notifications/cancelled", @params = new { requestId = id } });
+    Check(Shot(20), "baseline call works");
+    Raw(Cancel(20));
+    Raw(Cancel(9999));
+    Check(Shot(21) && Shot(22), "cancel of a finished or unknown request does nothing");
+    child_cancel_inflight();
+    Check(Shot(24) && Shot(25), "calls after a cancelled in-flight request still work");
+
+    void child_cancel_inflight()
+    {
+        Raw(JsonSerializer.Serialize(new { jsonrpc = "2.0", id = 23, method = "tools/call", @params = new { name = "screenshot", arguments = new { scale = 0.1 } } }));
+        Raw(Cancel(23));
+        Check(ReadRaw() != null, "cancelled in-flight request is answered");
+    }
 });
 Serve("observe-only", ["--observe-only", "--idle-minutes", "5"], request =>
 {

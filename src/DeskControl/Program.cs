@@ -15,8 +15,10 @@ for (int i = 0; i < args.Length; i++)
 }
 
 using var store = new FrameStore(root);
-using var stop = new CancellationTokenSource();
-using var tools = new Tools(store, TimeSpan.FromMinutes(idleMinutes), observeOnly, stop.Token);
+CancellationTokenSource? inFlight = null;
+string inFlightId = "";
+void CancelInFlight() { try { inFlight?.Cancel(); } catch (ObjectDisposedException) { } }
+using var tools = new Tools(store, TimeSpan.FromMinutes(idleMinutes), observeOnly);
 var pending = Task.CompletedTask;
 bool initialized = false;
 
@@ -33,7 +35,8 @@ try
         {
             var rpc = JsonSerializer.Deserialize<JsonElement>(line);
             var method = rpc.GetProperty("method").GetString();
-            if (method == "notifications/cancelled" && !pending.IsCompleted) stop.Cancel();
+            if (method == "notifications/cancelled" && !pending.IsCompleted && rpc.TryGetProperty("params", out var cancelled) &&
+                cancelled.TryGetProperty("requestId", out var target) && target.GetRawText() == inFlightId) CancelInFlight();
             if (!rpc.TryGetProperty("id", out id)) continue;
             if (method == "initialize")
             {
@@ -55,10 +58,13 @@ try
                 var arguments = parameters.TryGetProperty("arguments", out var a) ? a : JsonSerializer.SerializeToElement(new { });
                 if (!pending.IsCompleted)
                 {
-                    if (name == "end") { stop.Cancel(); pending.GetAwaiter().GetResult(); }
+                    if (name == "end") { CancelInFlight(); pending.GetAwaiter().GetResult(); }
                     else { Reply(id, Tools.Result("lost", "busy")); continue; }
                 }
-                pending = Task.Run(() => Reply(id, tools.Call(name, arguments)));
+                var request = new CancellationTokenSource();
+                inFlight = request;
+                inFlightId = id.GetRawText();
+                pending = Task.Run(() => { try { Reply(id, tools.Call(name, arguments, request.Token)); } finally { request.Dispose(); } });
             }
             else Error(id, -32601, "Method not found");
         }
@@ -71,7 +77,7 @@ try
 }
 finally
 {
-    stop.Cancel();
+    CancelInFlight();
     pending.GetAwaiter().GetResult();
 }
 return 0;

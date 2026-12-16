@@ -2,7 +2,7 @@
 id: dk-5c1ecfb9
 type: task
 created: 2026-12-16
-status: todo
+status: done
 since: 2026-12-16
 area: DeskControl
 priority: P2

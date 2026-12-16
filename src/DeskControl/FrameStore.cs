@@ -90,7 +90,7 @@ internal sealed class FrameStore : IDisposable
             if (closed) return;
             Verify();
             Check(session);
-            while (frames.Count > 0) File.Delete(frames.Dequeue());
+            while (frames.Count > 0) { File.Delete(frames.Peek()); frames.Dequeue(); }
         }
     }
 
