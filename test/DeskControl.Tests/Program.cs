@@ -205,8 +205,19 @@ calls.Clear();
     Input.Injector = batch => { order.Add((batch.Last().u.mi.dwFlags & Native.MOUSEEVENTF_LEFTDOWN) != 0 ? "down" : "up"); return (uint)batch.Length; };
     Input.Pointer(_ => { }, 2, 2);
     Check(Input.ClickHoldMs >= 66 && order.SequenceEqual(["down", "sleep" + Input.ClickHoldMs, "up"]), "click holds the button between down and up");
+    foreach (var (btn, downFlag, upFlag) in new[] { (MouseButton.Right, Native.MOUSEEVENTF_RIGHTDOWN, Native.MOUSEEVENTF_RIGHTUP), (MouseButton.Middle, Native.MOUSEEVENTF_MIDDLEDOWN, Native.MOUSEEVENTF_MIDDLEUP) })
+    {
+        order.Clear();
+        var flags = new List<uint>();
+        Input.Sleep = ms => order.Add("sleep" + ms);
+        Input.Injector = batch => { order.Add((batch.Last().u.mi.dwFlags & downFlag) != 0 ? "down" : "up"); flags.AddRange(batch.Select(i => i.u.mi.dwFlags & 0x7F)); return (uint)batch.Length; };
+        Input.Pointer(_ => { }, 2, 2, 0, btn);
+        Check(order.SequenceEqual(["down", "sleep" + Input.ClickHoldMs, "up"]) &&
+            flags.SequenceEqual([Native.MOUSEEVENTF_MOVE, downFlag, upFlag]), btn + " click: move, down, hold, up with its own flags");
+    }
     Input.Sleep = _ => { };
 }
+Check(new[] { "Escape", "esc", "escape" }.All(k => Typing.Chord(k) is [{ u.ki.wScan: 1 }, { u.ki.wScan: 1 }] && Typing.Chord(k)[1].u.ki.dwFlags == (Native.KEYEVENTF_SCANCODE | Native.KEYEVENTF_KEYUP)), "Escape and esc are named keys");
 Input.Injector = batch => { calls.Add(batch); return 1; };
 Input.ReleaseStopModifiers();
 Check(calls.Select(c => c.Length).SequenceEqual([3, 2, 1]) &&
@@ -391,6 +402,8 @@ Serve("default", [], request =>
         Text(denied).Contains("path") && !denied.GetProperty("isError").GetBoolean(), "screenshot works with no pick");
     var bad = request(4, "tools/call", new { name = "screenshot", arguments = new { hwnd = 0 } });
     Check(bad.GetProperty("isError").GetBoolean(), "arbitrary HWND rejected");
+    var badButton = request(5, "tools/call", new { name = "click", arguments = new { x = 1, y = 1, button = "back" } });
+    Check(badButton.GetProperty("isError").GetBoolean(), "click: unknown button refused");
 });
 Serve("end", [], request =>
 {

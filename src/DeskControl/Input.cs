@@ -7,6 +7,8 @@ namespace DeskControl;
 /// A click is a down batch, a short hold, then an up batch that is always sent (and retried), so a stop
 /// can never leave a button held.
 /// </summary>
+internal enum MouseButton { Left, Right, Middle }
+
 internal static class Input
 {
     /// <summary>Stamped into dwExtraInfo of every event we inject so the hooks can tell ours from other software's.</summary>
@@ -118,18 +120,25 @@ internal static class Input
                 if ((k.dwFlags & Native.KEYEVENTF_KEYUP) == 0) { if (same < 0) held.Add(i); }
                 else if (same >= 0) held.RemoveAt(same);
             }
-            else if ((i.u.mi.dwFlags & Native.MOUSEEVENTF_LEFTDOWN) != 0) held.Add(i);
-            else if ((i.u.mi.dwFlags & Native.MOUSEEVENTF_LEFTUP) != 0) held.RemoveAll(h => h.type != Native.INPUT_KEYBOARD);
+            else if ((i.u.mi.dwFlags & AnyButtonDown) != 0) held.Add(i);
+            else if ((i.u.mi.dwFlags & AnyButtonUp) != 0) held.RemoveAll(h => h.type != Native.INPUT_KEYBOARD);
         }
         held.Reverse();
         return held.Select(h =>
         {
             var r = h;
             if (h.type == Native.INPUT_KEYBOARD) r.u.ki.dwFlags |= Native.KEYEVENTF_KEYUP;
-            else r.u.mi.dwFlags = Native.MOUSEEVENTF_LEFTUP | (h.u.mi.dwFlags & (Native.MOUSEEVENTF_ABSOLUTE | Native.MOUSEEVENTF_VIRTUALDESK));
+            else r.u.mi.dwFlags = UpFor(h.u.mi.dwFlags) | (h.u.mi.dwFlags & (Native.MOUSEEVENTF_ABSOLUTE | Native.MOUSEEVENTF_VIRTUALDESK));
             return r;
         }).ToArray();
     }
+
+    const uint AnyButtonDown = Native.MOUSEEVENTF_LEFTDOWN | Native.MOUSEEVENTF_RIGHTDOWN | Native.MOUSEEVENTF_MIDDLEDOWN;
+    const uint AnyButtonUp = Native.MOUSEEVENTF_LEFTUP | Native.MOUSEEVENTF_RIGHTUP | Native.MOUSEEVENTF_MIDDLEUP;
+
+    static uint UpFor(uint down) =>
+        (down & Native.MOUSEEVENTF_RIGHTDOWN) != 0 ? Native.MOUSEEVENTF_RIGHTUP :
+        (down & Native.MOUSEEVENTF_MIDDLEDOWN) != 0 ? Native.MOUSEEVENTF_MIDDLEUP : Native.MOUSEEVENTF_LEFTUP;
 
     internal static Native.INPUT Key(ushort vk, ushort scan, uint flags) => new()
     {
@@ -153,8 +162,8 @@ internal static class Input
     /// <summary>Hardware scan code for a virtual key on the current layout (RDP clients forward scan codes, not VKs).</summary>
     internal static ushort ScanOf(ushort vk) => (ushort)Native.MapVirtualKeyEx(vk, 0, Native.GetKeyboardLayout(0));
 
-    /// <summary>Left click at a physical screen point using absolute virtual-desktop coordinates.</summary>
-    public static void Pointer(Action<Native.POINT?> gate, int x, int y, int wheel = 0)
+    /// <summary>Click (left unless told otherwise) or wheel at a physical screen point using absolute virtual-desktop coordinates.</summary>
+    public static void Pointer(Action<Native.POINT?> gate, int x, int y, int wheel = 0, MouseButton button = MouseButton.Left)
     {
         int vx = Native.GetSystemMetrics(Native.SM_XVIRTUALSCREEN), vy = Native.GetSystemMetrics(Native.SM_YVIRTUALSCREEN);
         int vw = Native.GetSystemMetrics(Native.SM_CXVIRTUALSCREEN), vh = Native.GetSystemMetrics(Native.SM_CYVIRTUALSCREEN);
@@ -164,7 +173,13 @@ internal static class Input
         var action = M(0x0800);
         action.u.mi.mouseData = unchecked((uint)(-120 * wheel));
         var at = new Native.POINT { X = x, Y = y };
-        if (wheel == 0) Send(gate, [M(Native.MOUSEEVENTF_MOVE), M(Native.MOUSEEVENTF_LEFTDOWN)], at, [M(Native.MOUSEEVENTF_LEFTUP)]);
+        var (down, up) = button switch
+        {
+            MouseButton.Right => (Native.MOUSEEVENTF_RIGHTDOWN, Native.MOUSEEVENTF_RIGHTUP),
+            MouseButton.Middle => (Native.MOUSEEVENTF_MIDDLEDOWN, Native.MOUSEEVENTF_MIDDLEUP),
+            _ => (Native.MOUSEEVENTF_LEFTDOWN, Native.MOUSEEVENTF_LEFTUP),
+        };
+        if (wheel == 0) Send(gate, [M(Native.MOUSEEVENTF_MOVE), M(down)], at, [M(up)]);
         else Send(gate, [M(Native.MOUSEEVENTF_MOVE), action], at);
     }
 }
