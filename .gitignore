@@ -2,3 +2,5 @@
 .structure-review-paused
 .tmp/
 .docket/
+bin/
+obj/
