@@ -24,7 +24,7 @@ internal sealed record Typing(List<Native.INPUT[]> Batches)
         var (code, ext) = name.ToLowerInvariant() switch
         {
             "enter" => (28, false), "shift_enter" => (28, false), "tab" => (15, false),
-            "escape" => (1, false), "backspace" => (14, false), "space" => (57, false),
+            "escape" or "esc" => (1, false), "backspace" => (14, false), "space" => (57, false),
             "up" => (72, true), "down" => (80, true), "left" => (75, true), "right" => (77, true),
             "pageup" => (73, true), "pagedown" => (81, true), "home" => (71, true),
             "end" => (79, true), "delete" => (83, true),

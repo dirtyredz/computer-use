@@ -127,9 +127,16 @@ internal sealed class Tools(FrameStore store, TimeSpan idle, bool observeOnly) :
                         fields["scroll_lock"] = locks.Scroll;
                         break;
                     case "click":
+                        var button = (Str("button") ?? "left") switch
+                        {
+                            "left" => MouseButton.Left,
+                            "right" => MouseButton.Right,
+                            "middle" => MouseButton.Middle,
+                            _ => throw new Refusal("invalid button: use left, right or middle") { Code = "args" },
+                        };
                         var point = PointForInput();
                         LogInput(name);
-                        Input.Pointer(Gate, point.X, point.Y);
+                        Input.Pointer(Gate, point.X, point.Y, 0, button);
                         Interlocked.Exchange(ref ui.ClickTime, Environment.TickCount64);
                         break;
                     case "scroll": case "scroll_to_end":
