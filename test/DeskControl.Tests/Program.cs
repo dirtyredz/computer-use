@@ -118,7 +118,7 @@ stopPin.StopByChord(1234);
 Thread.Sleep(300);
 Check(stopPin.Lease.Reason == "stopped" && calls.Count == 0, "stop in another window injects nothing");
 stopPin = new TargetPin(win, new Lease(() => time, 1_800_000));
-stopPin.StopByChord(win.Handle);
+stopPin.StopByChord(win.Handle, () => win.Handle);
 for (int i = 0; i < 50 && calls.Count == 0; i++) Thread.Sleep(20);
 Check(stopPin.Lease.Reason == "stopped" && calls.SelectMany(c => c).All(i => (i.u.ki.dwFlags & Native.KEYEVENTF_KEYUP) != 0) &&
     calls.Count == 1 && calls[0].Length == 3, "stop in the target releases modifiers");
@@ -234,4 +234,30 @@ Serve("observe-only", ["--observe-only", "--idle-minutes", "5"], request =>
 var invalid = Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "desk-control.exe"), ["--idle-minutes", "0"])
     { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true })!;
 Check(invalid.WaitForExit(5000) && invalid.ExitCode == 2, "invalid idle minutes rejected");
+
+var gate = new PickGate();
+var t1 = gate.Begin();
+gate.Cancel();
+var published = false;
+Check(!gate.TryPublish(t1, () => published = true) && !published, "click after stop cannot publish the first pick");
+var t2 = gate.Begin();
+gate.Cancel();
+Check(!gate.TryPublish(t2, () => published = true) && !published, "click after stop cannot publish a replacement pick");
+Check(gate.TryPublish(gate.Begin(), () => published = true) && published, "a new pick publishes");
+
+var ident = new Identity(1, 1, "mstsc.exe");
+var pinLease = new Lease(() => 0, 1000);
+var targetPin = new TargetPin(new Window(77, "c", ident, ident), pinLease);
+Action? worker = null;
+var injected = 0;
+nint focus = 77;
+targetPin.StopByChord(77, () => focus, a => worker = a, () => injected++);
+focus = 99;
+worker!();
+Check(pinLease.Reason == "stopped" && injected == 0, "focus change before the worker injects nothing");
+focus = 77;
+worker!();
+Check(injected == 1, "target still foreground injects the release");
+targetPin.StopByChord(5, () => 77, a => throw new InvalidOperationException("queued"), () => injected++);
+Check(injected == 1, "stop while another window is foreground queues nothing");
 Console.WriteLine($"{count} checks passed");

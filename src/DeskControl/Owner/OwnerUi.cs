@@ -12,6 +12,8 @@ internal sealed class OwnerUi : IDisposable
     StopWatcher? stop;
     Glow? glow;
     TargetPin? pin;
+    readonly PickGate picks = new();
+    readonly List<Picker> open = [];
     public TargetPin? Pin => Volatile.Read(ref pin);
     public long ClickTime;
 
@@ -22,7 +24,7 @@ internal sealed class OwnerUi : IDisposable
         {
             try
             {
-                stop = new StopWatcher(() => Pin?.StopByChord(Native.GetForegroundWindow()));
+                stop = new StopWatcher(() => { CancelPick(); Pin?.StopByChord(Native.GetForegroundWindow()); });
                 glow = new Glow(this);
                 ready.Set();
                 Application.Run(new ApplicationContext());
@@ -47,18 +49,42 @@ internal sealed class OwnerUi : IDisposable
     {
         var choice = new TaskCompletionSource<Window?>(TaskCreationOptions.RunContinuationsAsynchronously);
         Picker? prompt = null;
-        glow!.Invoke(() => { prompt = new Picker(choice); prompt.Show(); });
+        var ticket = picks.Begin();
+        glow!.Invoke(() =>
+        {
+            var p = prompt = new Picker(choice);
+            open.Add(p);
+            p.FormClosed += (_, _) => open.Remove(p);
+            p.Show();
+        });
         try
         {
             if (!choice.Task.Wait(TimeSpan.FromSeconds(60), token) || choice.Task.Result is not Window win)
                 throw new Refusal("no window picked");
-            Pin?.Lease.Stop("retargeted");
-            var next = new TargetPin(win, lease()) { GlowHandle = glow.Handle, StopHandle = glow.StopHandle };
-            Volatile.Write(ref pin, next);
+            TargetPin? next = null;
+            if (!picks.TryPublish(ticket, () =>
+            {
+                Pin?.Lease.Stop("retargeted");
+                next = new TargetPin(win, lease()) { GlowHandle = glow.Handle, StopHandle = glow.StopHandle };
+                Volatile.Write(ref pin, next);
+            })) throw new Refusal("stopped");
             stop!.Reinstall();
-            return next;
+            return next!;
         }
         finally { glow.BeginInvoke(() => prompt?.Close()); }
+    }
+
+    /// <summary>Stop pressed (UI thread): no pending pick may publish afterwards, and open banners close.</summary>
+    void CancelPick()
+    {
+        picks.Cancel();
+        foreach (var p in open.ToArray()) p.Close();
+    }
+
+    public void StopPressed()
+    {
+        CancelPick();
+        Pin?.Lease.Stop();
     }
 
     /// <summary>Called by the glow when the target regains focus: an RDP client may have hooked the keyboard after us.</summary>

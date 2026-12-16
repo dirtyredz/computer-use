@@ -66,12 +66,18 @@ internal sealed class TargetPin(Window picked, Lease lease)
 
     /// <summary>
     /// Stop chord pressed. The modifiers reached whichever window had focus; key-ups are injected only when that was
-    /// the target (to unstick the guest), never into an unrelated foreground window.
+    /// the target (to unstick the guest), never into an unrelated foreground window. Focus is re-checked in the worker
+    /// immediately before injecting, since it can change between queueing and running.
     /// </summary>
-    public void StopByChord(nint foreground)
+    public void StopByChord(nint foreground, Func<nint>? current = null, Action<Action>? queue = null, Action? release = null)
     {
         lease.Stop();
-        if (foreground == Handle) ThreadPool.QueueUserWorkItem(_ => Input.ReleaseStopModifiers());
+        if (foreground != Handle) return;
+        current ??= Native.GetForegroundWindow;
+        release ??= Input.ReleaseStopModifiers;
+        void Work() { if (current() == Handle) release(); }
+        if (queue != null) queue(Work);
+        else ThreadPool.QueueUserWorkItem(_ => Work());
     }
 
     public void MonitorWindow()

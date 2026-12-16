@@ -31,7 +31,7 @@ internal sealed class Glow : PassiveForm
         Bounds = new(-500, -500, 160, 160);
         if (!SetWindowDisplayAffinity(Handle, 0x11)) throw new Refusal("capture exclusion failed");
         var stop = new Button { Dock = DockStyle.Fill, Text = "Stop", BackColor = Color.FromArgb(255, 138, 51) };
-        stop.Click += (_, _) => ui.Pin?.Lease.Stop();
+        stop.Click += (_, _) => ui.StopPressed();
         stopButton.Controls.Add(stop);
         StopHandle = stopButton.Handle;
         if (!SetWindowDisplayAffinity(StopHandle, 0x11)) throw new Refusal("capture exclusion failed");
