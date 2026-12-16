@@ -249,3 +249,5 @@ Owner asks stay first (rows 1-4 above). These refine S1; none narrows an owner r
 | 11 S | Approve->action timing | S0 harness already records ack and change latencies; S1 logs approve->action duration per call (no content). | S1 |
 
 Not needed (confirmed): multi-monitor/DPI, third-party app control, anything outside one approved window.
+
+**Decision (Skippy, 2026-12-16), row 8:** the Observe tier may wheel-scroll without a per-action confirm. No keys, no clicks; the pointer is parked over the target's content area, never over an input field, slider or dropdown (the wheel can change their values). Every scroll is logged. Skippy tells the owner.
