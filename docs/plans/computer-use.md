@@ -179,7 +179,9 @@ For S3, follow Command Deck’s documented `npm run check`, `npm run lint`, `npm
 
 Confirm visible target identity, permission tier, remaining time, review prompt and immediate stopped state. No real work connection or unattended exercise.
 
-## Validation
+## Validation (SUPERSEDED 2026-12-16 - waived by the owner)
+
+Validation: none (owner waiver 2026-12-16, verbatim: "i already saw successful tests why would you need more, the tool doesnt need to be supwr restrictive either"). Acceptance = the owner-attended observe-only run on his Windows App session, then drive. The text below is the original draft kept for history; its Baseline is intentionally not recorded.
 
 Independent `validator` only, following `agents/validator.md`. The orchestrator records the pre-change SHA first. The scaffold has no existing executable, so record unavailable baseline capabilities explicitly. No implementation or acceptance run was performed during planning.
 
@@ -188,7 +190,7 @@ Independent `validator` only, following `agents/validator.md`. The orchestrator 
 - **Method:** Run `.\scripts\validation\desktop.ps1 -Stage Local` against actual Notepad and Calculator on Windows with a disposable CD profile and project. Only after every local safety check passes, run `.\scripts\validation\desktop.ps1 -Stage Rdp` against actual mstsc connected to an isolated, throwaway Windows VM. Use a 1920×1080 desktop, 100% and 150% scaling and a secondary monitor with negative origin where available. Observe actual application state independently of server acknowledgements.
 - **Runs:** One per deterministic check per environment and SHA. Three per SHA per environment for timed measurements. Record each result and median.
 - **Target:** All deterministic checks pass, every stop halts input within 1 second, median visible-button completion ≤5 seconds excluding owner decision time, two model action requests after target selection.
-- **Baseline:** pending
+- **Baseline:** not recorded (validator round waived by the owner, see above)
 
 | Check | Independent procedure and required observation |
 |---|---|
