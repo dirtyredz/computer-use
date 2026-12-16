@@ -333,6 +333,21 @@ clock += 1000;
 take.Feed(false, MouseTakeover.Kind.Click, 5, 5);
 Check(take.Count == 3, "injected events extend the window");
 {
+    var wheelEnded = 0;
+    var wt = new MouseTakeover(() => clock, () => wheelEnded++);
+    clock += 100_000;
+    wt.Begin();
+    foreach (var dt in new[] { 0, 40, 40, 40 })
+    {
+        clock += dt;
+        wt.Feed(false, MouseTakeover.Kind.Wheel, 1, 1);
+    }
+    Check(wt.Count == 1, "wheel events at 0/40/80/120 ms count once");
+    clock += 30;
+    wt.Feed(false, MouseTakeover.Kind.Click, 1, 1);
+    Check(wt.Count == 2 && wheelEnded == 1, "click 30 ms after a wheel is a distinct strike and ends control");
+}
+{
     // A pick that never publishes (cancelled) must not clear the strike counter; only a published pin does.
     var pickGate = new PickGate();
     var strikes = 0;

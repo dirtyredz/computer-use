@@ -20,7 +20,7 @@ internal sealed class MouseTakeover(Func<long> now, Action endControl)
     readonly Queue<long> moves = new();
     bool open, pending, haveLast;
     long lastActivity;
-    long? lastReal;
+    readonly long?[] lastReal = new long?[3];
     long? lastTakeover;
     int lastX, lastY, count;
 
@@ -65,8 +65,8 @@ internal sealed class MouseTakeover(Func<long> now, Action endControl)
             }
             else
             {
-                var sameGesture = lastReal is long prevReal && t - prevReal <= GestureMs;
-                lastReal = t;
+                var sameGesture = lastReal[(int)kind] is long prevReal && t - prevReal <= GestureMs;
+                lastReal[(int)kind] = t;
                 if (sameGesture) return;
             }
             count++;
