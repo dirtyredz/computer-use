@@ -275,3 +275,11 @@ Standalone .NET 8 stdio MCP `desk-control`, no CD integration code. Tools: `scre
 - Guest keyboard state follows the host's lock keys (Caps Lock on => guest typed inverted case): S1 `status` should report CapsLock/NumLock state and `type` should warn/refuse when CapsLock is on.
 - Check 4 (interactive per-action confirm) not run and now moot: per-action confirms were dropped by the owner (row 6).
 - Also fold in the three round-2 sign-off fixes (stop-up forwarding of the held Backspace; stop callback must not inject modifier releases into an unrelated foreground window; `--probe` redaction).
+
+## S1 follow-up built 2026-12-16 (re-scope + keyboard-check requirements)
+- Target: `pick_target` banner; the owner's next physical click picks any window (injected clicks ignored); call again any time to switch or to resume after a stop/idle timeout. Allow-list (`--targets`) and the Allow dialog removed.
+- Lifetime: 15-min hard lease replaced by a 30-min idle timeout renewed by every action (`--idle-minutes N`). `--observe-only` refuses type/click/key/scroll/scroll_to_end (register.ps1 `-ObserveOnly`).
+- Stop chord: Ctrl+Alt+Shift+ScrollLock; final key swallowed; hook re-installed after each pick and when the target regains focus; RegisterHotKey best-effort only. Round-2 fixes: up of a forwarded down passes; modifier releases only into the target; spike `--probe` redacted in evidence.
+- `status` reports caps/num/scroll lock; `type` refuses with CapsLock on unless `allowCapsLock:true`.
+- Kept: HWND-only capture, glow (hidden when stopped; frames purged on stop), redacted log, focus check per input batch, release-on-short-delivery, target_state.
+- Live checks for the observe-only run: pick by click on Windows App, glow, ScrollLock chord swallow/stop with Windows App focused, lock-key reporting.

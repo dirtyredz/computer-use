@@ -7,8 +7,9 @@
 - `ComputerUse.sln` builds the standalone S1 server and focused test executable. See README for the offline gate.
 - `src/DeskControl/` contains the Windows .NET 8 product.
   - `Program.cs`, `Catalog.cs`, `Tools.cs` own stdio, schemas and serialized tool execution.
-  - `Picker.cs`, `Glow.cs`, `Lease.cs`, `TargetPin.cs` own consent, indicators, lifetime and window checks.
-  - `StopWatcher.cs`, `StopChord.cs`, `Typing.cs`, `Input.cs`, `Native.cs` own keyboard interception, text plans, injection and Win32 declarations.
+  - `Lease.cs`, `TargetPin.cs` own the idle lease and window identity/focus checks.
+  - `Owner/` owns the owner-facing UI thread: `OwnerUi` (current target, pick), `Picker` (click-to-pick banner), `Glow` (pointer glow + Stop button), `StopWatcher`/`StopChord` (stop-chord hook).
+  - `Typing.cs`, `Input.cs`, `Native.cs` own text plans and lock keys, injection and Win32 declarations.
   - `Capture/` owns HWND gating, WGC, settling, OCR, cropping and coordinate mapping. `FrameStore.cs` owns session PNGs and redacted logs.
 - `test/DeskControl.Tests/` contains offline safety tests and the stdio child smoke.
 - `scripts/setup/register.ps1` previews or applies Claude Code local registration.

@@ -5,14 +5,21 @@ internal sealed class Refusal(string message, string state = "lost") : Exception
     public string State => state;
 }
 
-internal sealed class Lease(Func<long> now)
+/// <summary>Control of one picked target. Ends on stop, lock or after idleMs without an action; Touch renews it.</summary>
+internal sealed class Lease(Func<long> now, long idleMs)
 {
+    public const string IdleTimeout = "idle timeout";
     readonly long start = now();
+    long last = now();
     string? reason;
     public long Age => now() - start;
-    public bool Expired => Age >= 900_000;
-    public string? Reason => Volatile.Read(ref reason) ?? (Expired ? "expired" : null);
-    public int Remaining => Reason == null ? (int)Math.Ceiling((900_000 - Age) / 1000d) : 0;
+    long Idle => now() - Volatile.Read(ref last);
+    public string? Reason => Volatile.Read(ref reason) ?? (Idle >= idleMs ? IdleTimeout : null);
+    public int Remaining => Reason == null ? (int)Math.Ceiling((idleMs - Idle) / 1000d) : 0;
+    public void Touch()
+    {
+        if (Reason == null) Volatile.Write(ref last, now());
+    }
     public void Stop(string cause = "stopped") => Interlocked.CompareExchange(ref reason, cause, null);
     public void Require()
     {

@@ -1,12 +1,15 @@
 using System.Text.Json;
 using DeskControl.Capture;
+using DeskControl.Owner;
 
 namespace DeskControl;
 
-internal sealed class Tools(FrameStore store, HashSet<string> targets, CancellationToken cancellation) : IDisposable
+internal sealed class Tools(FrameStore store, TimeSpan idle, bool observeOnly, CancellationToken cancellation) : IDisposable
 {
+    static readonly HashSet<string> InputTools = ["type", "click", "key", "scroll", "scroll_to_end"];
     OwnerUi? ui;
     TargetPin? Pin => ui?.Pin;
+    TargetPin? seen;
     Frame? latest;
     byte[]? lastPixels;
     bool clicked;
@@ -14,9 +17,9 @@ internal sealed class Tools(FrameStore store, HashSet<string> targets, Cancellat
     volatile bool ended;
     volatile bool cleanupFailed;
 
-    void Cleanup()
+    void Cleanup(Action clean)
     {
-        try { store.Dispose(); }
+        try { clean(); }
         catch { cleanupFailed = true; }
     }
 
@@ -24,7 +27,7 @@ internal sealed class Tools(FrameStore store, HashSet<string> targets, Cancellat
     {
         ended = true;
         ui?.Dispose();
-        Cleanup();
+        Cleanup(store.Dispose);
     }
 
     public static object Result(string state, string? error, Lease? lease = null,
@@ -32,8 +35,8 @@ internal sealed class Tools(FrameStore store, HashSet<string> targets, Cancellat
     {
         fields ??= new();
         fields["target_state"] = state;
-        fields["lease_remaining_s"] = lease?.Remaining ?? 0;
-        fields["expired"] = lease?.Reason == "expired";
+        fields["idle_remaining_s"] = lease?.Remaining ?? 0;
+        fields["expired"] = lease?.Reason == Lease.IdleTimeout;
         if (error != null) fields["error"] = error;
         var content = new List<object> { new { type = "text", text = JsonSerializer.Serialize(fields) } };
         if (state == "ok" && image != null) content.Add(new { type = "image", mimeType = "image/png", data = image });
@@ -51,6 +54,8 @@ internal sealed class Tools(FrameStore store, HashSet<string> targets, Cancellat
         try
         {
             if (tool == null || !Catalog.Valid(tool.inputSchema, args)) throw new Refusal("invalid tool or arguments");
+            if (observeOnly && InputTools.Contains(name))
+                throw new Refusal("observe-only mode: input tools are disabled (restart without --observe-only)", Pin == null ? "lost" : "ok");
             if (name == "end")
             {
                 Dispose();
@@ -60,11 +65,23 @@ internal sealed class Tools(FrameStore store, HashSet<string> targets, Cancellat
             else
             {
                 cancellation.ThrowIfCancellationRequested();
-                if (!ended && ui == null && targets.Count > 0)
-                    ui = new OwnerUi(targets, Cleanup, cancellation);
-                if (Pin is not { } pin || ended) throw new Refusal("no approved window");
+                if (name == "pick_target" && !ended)
+                {
+                    ui ??= new OwnerUi(() => Cleanup(store.Purge));
+                    ui.Pick(() => new Lease(() => Environment.TickCount64, (long)idle.TotalMilliseconds), cancellation);
+                }
+                if (Pin is not { } pin || ended) throw new Refusal("no target: call pick_target, then click the window");
                 using var registration = cancellation.Register(() => pin.Lease.Stop());
                 pin.Lease.Require();
+                pin.Lease.Touch();
+                if (seen != pin)
+                {
+                    seen = pin;
+                    clicked = false;
+                    latest = null;
+                    lastPixels = null;
+                    focusGeneration = pin.FocusGeneration;
+                }
                 int? Int(string k) => args.TryGetProperty(k, out var v) ? v.GetInt32() : null;
                 string? Str(string k) => args.TryGetProperty(k, out var v) ? v.GetString() : null;
                 text = Str("text");
@@ -125,7 +142,16 @@ internal sealed class Tools(FrameStore store, HashSet<string> targets, Cancellat
                 switch (name)
                 {
                     case "screenshot": Publish(before); break;
-                    case "status": case "wait_settled": fields["settled"] = true; break;
+                    case "wait_settled": fields["settled"] = true; break;
+                    case "status": case "pick_target":
+                        var locks = LockKeys.Read();
+                        fields["process"] = pin.ProcessName;
+                        fields["observe_only"] = observeOnly;
+                        fields["caps_lock"] = locks.Caps;
+                        fields["num_lock"] = locks.Num;
+                        fields["scroll_lock"] = locks.Scroll;
+                        fields["settled"] = true;
+                        break;
                     case "click":
                         var point = PointForInput();
                         LogInput(name);
@@ -166,6 +192,7 @@ internal sealed class Tools(FrameStore store, HashSet<string> targets, Cancellat
                             Input.SendBatch(Gate, key);
                             break;
                         }
+                        LockKeys.RequireCapsOff(args.TryGetProperty("allowCapsLock", out var caps) && caps.GetBoolean());
                         var plan = Typing.Plan(text!, Str("newline") ?? "shift_enter", layout);
                         var previousText = !plan.Unicode || pin.Remote ? before.Readback :
                             ScreenGuard.Read(before.Pixels, before.Image.Size);

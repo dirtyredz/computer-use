@@ -4,7 +4,7 @@ A Command Deck-usable computer-use tool (drive any app, including the remote des
 
 ## Desk Control S1
 
-Standalone Windows .NET 8 stdio server for independent validation on synthetic data. Windows App capture, input and physical stop still need live validation. No Command Deck integration. The offline build uses a small JSON-RPC transport pending the official C# MCP SDK (dk-525e79b5).
+Standalone Windows .NET 8 stdio server. Windows App capture, input and the physical stop chord get their first live check in an observe-only run on the owner's session. No Command Deck integration. The offline build uses a small JSON-RPC transport pending the official C# MCP SDK (dk-525e79b5).
 
 ### Fast gate
 
@@ -21,6 +21,6 @@ The test executable uses synthetic input and a child server with no allowed targ
 
 ### Run + stop key
 
-Preview local registration with `.\scripts\setup\register.ps1 -Project C:\sandbox -DryRun`. The default is preview. Replace `-DryRun` with `-Apply` to invoke Claude Code in that directory. The registered command uses an absolute path to the Release executable. For manual stdio clients use `desk-control.exe --project C:\sandbox --targets notepad,CalculatorApp`.
+Preview local registration with `.\scripts\setup\register.ps1 -Project C:\sandbox -DryRun` (add `-ObserveOnly` for a first run on a real session). The default is preview. Replace `-DryRun` with `-Apply` to invoke Claude Code in that directory. The registered command uses an absolute path to the Release executable. For manual stdio clients use `desk-control.exe --project C:\sandbox [--observe-only] [--idle-minutes 30]`.
 
-Open the synthetic target first. Request `screenshot`, bring the target forward, select it in the picker and click **Allow**. This grants capture and input for up to 15 minutes without further prompts. Press **Ctrl+Alt+Shift+Backspace** or click **Stop** to revoke immediately. Use `end` to close the session and delete frames. Restart the server for a new approval.
+Call `pick_target`, then click the window to control. Control lasts until 30 minutes pass without an action (`--idle-minutes`), with no further prompts. `--observe-only` refuses every input tool. Press **Ctrl+Alt+Shift+Scroll Lock** or click **Stop** to revoke immediately; `pick_target` again resumes or switches windows. `type` refuses while CapsLock is on unless `allowCapsLock:true`. Use `end` to close the session and delete frames.

@@ -4,21 +4,19 @@ using DeskControl;
 
 Console.InputEncoding = Console.OutputEncoding = new UTF8Encoding(false);
 string root = Environment.CurrentDirectory;
-string targets = "msrdc,WindowsApp,RdClient.Windows,notepad,CalculatorApp,Calculator,mstsc";
-for (int i = 0; i < args.Length; i += 2)
+int idleMinutes = 30;
+bool observeOnly = false;
+for (int i = 0; i < args.Length; i++)
 {
-    if (i + 1 >= args.Length) return 2;
-    if (args[i] == "--project") root = Path.GetFullPath(args[i + 1]);
-    else if (args[i] == "--targets") targets = args[i + 1];
-    else return 2;
+    if (args[i] == "--observe-only") { observeOnly = true; continue; }
+    if (++i >= args.Length) return 2;
+    if (args[i - 1] == "--project") root = Path.GetFullPath(args[i]);
+    else if (args[i - 1] != "--idle-minutes" || !int.TryParse(args[i], out idleMinutes) || idleMinutes is < 1 or > 1440) return 2;
 }
 
-var allowed = targets.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
-    .Select(s => s.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? s[..^4] : s)
-    .ToHashSet(StringComparer.OrdinalIgnoreCase);
 using var store = new FrameStore(root);
 using var stop = new CancellationTokenSource();
-using var tools = new Tools(store, allowed, stop.Token);
+using var tools = new Tools(store, TimeSpan.FromMinutes(idleMinutes), observeOnly, stop.Token);
 var pending = Task.CompletedTask;
 bool initialized = false;
 

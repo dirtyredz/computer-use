@@ -82,6 +82,18 @@ internal sealed class FrameStore : IDisposable
         }
     }
 
+    /// <summary>Deletes this session's frames (target stopped); the session and its log stay open.</summary>
+    public void Purge()
+    {
+        lock (frames)
+        {
+            if (closed) return;
+            Verify();
+            Check(session);
+            while (frames.Count > 0) File.Delete(frames.Dequeue());
+        }
+    }
+
     public void Record(string action, long ms, string state, string? text = null, int? x = null, int? y = null,
         int? amount = null, long? sinceApproval = null)
     {

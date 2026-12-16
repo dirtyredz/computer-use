@@ -1,13 +1,12 @@
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 
-namespace DeskControl;
+namespace DeskControl.Owner;
 
 internal sealed class Glow : PassiveForm
 {
     const int Center = 80;
     readonly System.Windows.Forms.Timer timer = new() { Interval = 32 };
-    readonly TargetPin pin;
     readonly OwnerUi ui;
     readonly PassiveForm stopButton = new()
     {
@@ -19,26 +18,26 @@ internal sealed class Glow : PassiveForm
     long motion;
     float angle;
     int seconds = -1;
-    bool animating;
+    bool animating, focused, stopped;
+    TargetPin? current;
+    public nint StopHandle { get; }
 
-    public Glow(TargetPin pin, OwnerUi ui)
+    public Glow(OwnerUi ui)
     {
-        this.pin = pin;
         this.ui = ui;
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual;
         Bounds = new(-500, -500, 160, 160);
-        pin.GlowHandle = Handle;
         if (!SetWindowDisplayAffinity(Handle, 0x11)) throw new Refusal("capture exclusion failed");
         var stop = new Button { Dock = DockStyle.Fill, Text = "Stop", BackColor = Color.FromArgb(255, 138, 51) };
-        stop.Click += (_, _) => pin.Lease.Stop();
+        stop.Click += (_, _) => ui.Pin?.Lease.Stop();
         stopButton.Controls.Add(stop);
-        pin.StopHandle = stopButton.Handle;
-        if (!SetWindowDisplayAffinity(pin.StopHandle, 0x11)) throw new Refusal("capture exclusion failed");
+        StopHandle = stopButton.Handle;
+        if (!SetWindowDisplayAffinity(StopHandle, 0x11)) throw new Refusal("capture exclusion failed");
         timer.Tick += (_, _) => RefreshGlow();
-        Shown += (_, _) => { stopButton.Show(this); timer.Start(); RefreshGlow(); };
-        FormClosed += (_, _) => { timer.Dispose(); halo.Dispose(); stopButton.Dispose(); };
+        timer.Start();
+        Disposed += (_, _) => { timer.Dispose(); halo.Dispose(); stopButton.Dispose(); };
     }
 
     protected override CreateParams CreateParams
@@ -73,10 +72,30 @@ internal sealed class Glow : PassiveForm
 
     void RefreshGlow()
     {
+        var pin = ui.Pin;
+        if (pin != current)
+        {
+            current = pin;
+            focused = stopped = false;
+            seconds = -1;
+        }
+        if (pin == null) return;
+        if (pin.Lease.Reason != null)
+        {
+            if (stopped) return;
+            stopped = true;
+            Hide();
+            stopButton.Hide();
+            ui.Stopped();
+            return;
+        }
         try
         {
-            pin.Lease.Require();
             pin.MonitorWindow();
+            bool foreground = Native.GetForegroundWindow() == pin.Handle;
+            if (foreground && !focused) ui.TargetFocused();
+            focused = foreground;
+            if (!Visible) { Show(); stopButton.Show(this); }
             if (!Native.GetCursorPos(out var p)) throw new Refusal("no cursor");
             var pos = new Point(p.X, p.Y);
             long now = Environment.TickCount64;
@@ -111,8 +130,8 @@ internal sealed class Glow : PassiveForm
             }
             Present(frame, new Point(pos.X - Center, pos.Y - Center));
         }
-        catch (Refusal e) { pin.Lease.Stop(e.State); Close(); }
-        catch { pin.Lease.Stop("indicator failed"); Close(); }
+        catch (Refusal e) { pin.Lease.Stop(e.State); }
+        catch { pin.Lease.Stop("indicator failed"); }
     }
 
     void Present(Bitmap image, Point location)

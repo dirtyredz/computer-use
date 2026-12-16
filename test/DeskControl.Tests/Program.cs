@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using DeskControl;
 using DeskControl.Capture;
+using DeskControl.Owner;
 
 int count = 0;
 void Check(bool pass, string test)
@@ -21,17 +22,23 @@ void Refuses(Action attempt, string test, string? state = null)
 }
 
 long time = 1000;
-var lease = new Lease(() => time);
-Check(lease.Remaining == 900, "15 minutes");
-time += 899999;
+var lease = new Lease(() => time, 1_800_000);
+Check(lease.Remaining == 1800, "30 minute idle timeout");
+time += 1_799_999;
 lease.Require();
-Check(lease.Remaining == 1, "no sliding renewal");
-time++;
-Refuses(lease.Require, "hard deadline");
-var stopped = new Lease(() => time);
+Check(lease.Remaining == 1, "idle countdown");
+lease.Touch();
+Check(lease.Remaining == 1800, "any action resets idle");
+time += 1_800_000;
+Refuses(lease.Require, "idle expiry");
+Check(lease.Reason == Lease.IdleTimeout, "idle reason");
+lease.Touch();
+Refuses(lease.Require, "expired lease is not revived");
+var stopped = new Lease(() => time, 1_800_000);
 stopped.Stop("locked");
 stopped.Stop();
 Refuses(stopped.Require, "first revocation wins", "locked");
+lease = new Lease(() => time, 1_800_000);
 
 var id = new Identity(8, 42, "mock.exe");
 var win = new Window(9, "fake", id, id);
@@ -65,11 +72,19 @@ changed.AsSpan(0, 300).Fill(1);
 Check(!ScreenGuard.Blank(changed) && !ScreenGuard.Stable(new byte[1024], changed), "unstable pixels");
 
 var chord = new StopChord();
-Check(!chord.Feed(8, true, true, true, false).Swallow, "plain backspace passes");
-Check(chord.Feed(8, true, true, true, true) == new StopChord.Decision(true, true), "swallow and trip");
-Check(chord.Feed(8, true, false, false, false) == new StopChord.Decision(false, true), "repeat swallowed");
-Check(chord.Feed(8, false, false, false, false).Swallow, "swallow release");
-Check(!chord.Feed(8, false, false, false, false).Swallow, "release resets");
+const uint scroll = StopChord.VkFinal;
+Check(!chord.Feed(8, true, true, true, true).Trip, "backspace no longer stops");
+Check(!chord.Feed(scroll, true, true, true, false).Swallow, "plain scroll lock passes");
+Check(!chord.Feed(scroll, false, true, true, false).Swallow, "its release passes");
+Check(chord.Feed(scroll, true, true, true, true) == new StopChord.Decision(true, true), "swallow and trip");
+Check(chord.Feed(scroll, true, false, false, false) == new StopChord.Decision(false, true), "repeat swallowed");
+Check(chord.Feed(scroll, false, false, false, false).Swallow, "swallow release");
+Check(!chord.Feed(scroll, false, false, false, false).Swallow, "release resets");
+Check(chord.Feed(scroll, true, true, false, false) == default, "early down forwarded");
+Check(chord.Feed(scroll, true, true, true, true) == default, "forwarded repeat stays forwarded");
+Check(chord.Feed(scroll, false, true, true, true) == default, "up of a forwarded down passes");
+Check(chord.Feed(scroll, true, true, true, true).Trip, "next press trips");
+chord.Feed(scroll, false, true, true, true);
 
 var calls = new List<Native.INPUT[]>();
 Input.Injector = batch => { calls.Add(batch); return calls.Count == 1 ? (uint)batch.Length - 1 : (uint)batch.Length; };
@@ -96,6 +111,34 @@ Input.Injector = batch => { calls.Add(batch); return (uint)batch.Length; };
 Input.Pointer(_ => { }, 10, 11, 3);
 Check(calls.Single().Length == 2 && (calls[0][0].u.mi.dwFlags & 1) != 0 &&
     (calls[0][1].u.mi.dwFlags & 0x800) != 0 && (int)calls[0][1].u.mi.mouseData == -360, "park then wheel down");
+
+var stopPin = new TargetPin(win, new Lease(() => time, 1_800_000));
+calls.Clear();
+stopPin.StopByChord(1234);
+Thread.Sleep(300);
+Check(stopPin.Lease.Reason == "stopped" && calls.Count == 0, "stop in another window injects nothing");
+stopPin = new TargetPin(win, new Lease(() => time, 1_800_000));
+stopPin.StopByChord(win.Handle);
+for (int i = 0; i < 50 && calls.Count == 0; i++) Thread.Sleep(20);
+Check(stopPin.Lease.Reason == "stopped" && calls.SelectMany(c => c).All(i => (i.u.ki.dwFlags & Native.KEYEVENTF_KEYUP) != 0) &&
+    calls.Count == 1 && calls[0].Length == 3, "stop in the target releases modifiers");
+
+LockKeys.Reader = () => new(true, false, false);
+Refuses(() => LockKeys.RequireCapsOff(false), "CapsLock refuses typing", "ok");
+LockKeys.RequireCapsOff(true);
+LockKeys.Reader = () => new(false, true, true);
+LockKeys.RequireCapsOff(false);
+Check(true, "CapsLock override and off pass");
+var typeSchema = Catalog.All.Single(t => t.name == "type").inputSchema;
+Check(Catalog.Valid(typeSchema, JsonSerializer.SerializeToElement(new { text = "a", allowCapsLock = true })) &&
+    !Catalog.Valid(typeSchema, JsonSerializer.SerializeToElement(new { text = "a", allowCapsLock = "yes" })), "allowCapsLock is boolean");
+
+using (var watcher = new StopWatcher(() => { }))
+{
+    watcher.Reinstall();
+    for (int i = 0; i < 50 && watcher.Installs < 2; i++) Thread.Sleep(20);
+    Check(watcher.Installs == 2, "stop hook re-installs on top");
+}
 
 foreach (var h in new nint[] { 0, Native.GetDesktopWindow(), Native.GetShellWindow(), Native.FindWindow("Shell_TrayWnd", null) })
 {
@@ -127,6 +170,8 @@ using (var storage = new FrameStore(project))
     Check(!File.Exists(first) && Directory.GetFiles(root, "*.png", SearchOption.AllDirectories).Length == 3, "bounded frames");
     using var concurrent = new FrameStore(project);
     Check(Directory.GetFiles(root, "*.png", SearchOption.AllDirectories).Length == 3, "live session survives reaper");
+    storage.Purge();
+    Check(Directory.GetFiles(root, "*.png", SearchOption.AllDirectories).Length == 0 && storage.Save([3]) != null, "stop purges frames, session continues");
 }
 Check(!Directory.EnumerateDirectories(root).Any(), "cleanup");
 var abandoned = Directory.CreateDirectory(Path.Combine(root, Guid.NewGuid().ToString("N"))).FullName;
@@ -134,36 +179,59 @@ File.WriteAllText(Path.Combine(abandoned, ".active"), "");
 File.WriteAllBytes(Path.Combine(abandoned, Guid.NewGuid().ToString("N") + ".png"), [1]);
 using (var reaper = new FrameStore(project)) Check(!Directory.Exists(abandoned), "startup reaper");
 
-using var child = Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "desk-control.exe"))
+void Serve(string test, string[] arguments, Action<Func<int, string, object, JsonElement>> body)
 {
-    UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true,
-    WorkingDirectory = project, ArgumentList = { "--targets", "", "--project", project }
-})!;
-try
-{
-    JsonElement Request(int id, string method, object parameters)
+    var start = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "desk-control.exe"))
     {
-        child.StandardInput.WriteLine(JsonSerializer.Serialize(new { jsonrpc = "2.0", id, method, @params = parameters }));
-        var line = child.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(8)).GetAwaiter().GetResult();
-        return JsonSerializer.Deserialize<JsonElement>(line!).GetProperty("result");
+        UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true,
+        WorkingDirectory = project
+    };
+    foreach (var a in arguments.Concat(["--project", project])) start.ArgumentList.Add(a);
+    using var child = Process.Start(start)!;
+    try
+    {
+        JsonElement Request(int id, string method, object parameters)
+        {
+            child.StandardInput.WriteLine(JsonSerializer.Serialize(new { jsonrpc = "2.0", id, method, @params = parameters }));
+            var line = child.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(8)).GetAwaiter().GetResult();
+            return JsonSerializer.Deserialize<JsonElement>(line!).GetProperty("result");
+        }
+        Check(Request(1, "initialize", new { protocolVersion = "2025-06-18" }).GetProperty("serverInfo")
+            .GetProperty("name").GetString() == "desk-control", test + ": stdio initialize");
+        child.StandardInput.WriteLine("""{"jsonrpc":"2.0","method":"notifications/initialized"}""");
+        body(Request);
+        child.StandardInput.Close();
+        Check(child.WaitForExit(5000) && child.ExitCode == 0, test + ": clean EOF");
     }
-    Check(Request(1, "initialize", new { protocolVersion = "2025-06-18" }).GetProperty("serverInfo")
-        .GetProperty("name").GetString() == "desk-control", "stdio initialize");
-    child.StandardInput.WriteLine("""{"jsonrpc":"2.0","method":"notifications/initialized"}""");
-    var names = Request(2, "tools/list", new { }).GetProperty("tools").EnumerateArray().Select(t => t.GetProperty("name").GetString());
-    Check(names.SequenceEqual(["screenshot", "scroll", "scroll_to_end", "type", "click", "key", "wait_settled", "status", "end"]), "exact tools");
-    var denied = Request(3, "tools/call", new { name = "screenshot", arguments = new { inline = true } });
-    var content = denied.GetProperty("content");
-    Check(denied.GetProperty("isError").GetBoolean() && content.GetArrayLength() == 1 &&
-        content[0].GetProperty("text").GetString()!.Contains("no approved window"), "no approved window, no image");
-    var bad = Request(4, "tools/call", new { name = "screenshot", arguments = new { hwnd = 0 } });
-    Check(bad.GetProperty("isError").GetBoolean(), "arbitrary HWND rejected");
-    child.StandardInput.Close();
-    Check(child.WaitForExit(5000) && child.ExitCode == 0, "clean EOF");
+    finally
+    {
+        if (!child.HasExited) { child.Kill(); child.WaitForExit(); }
+    }
+    Check(!Directory.EnumerateDirectories(root).Any(), test + ": child cleanup");
 }
-finally
+string Text(JsonElement result) => result.GetProperty("content")[0].GetProperty("text").GetString()!;
+
+Serve("default", [], request =>
 {
-    if (!child.HasExited) { child.Kill(); child.WaitForExit(); }
-}
-Check(!Directory.EnumerateDirectories(root).Any(), "child cleanup");
+    var names = request(2, "tools/list", new { }).GetProperty("tools").EnumerateArray().Select(t => t.GetProperty("name").GetString());
+    Check(names.SequenceEqual(["pick_target", "screenshot", "scroll", "scroll_to_end", "type", "click", "key", "wait_settled", "status", "end"]), "exact tools");
+    var denied = request(3, "tools/call", new { name = "screenshot", arguments = new { inline = true } });
+    Check(denied.GetProperty("isError").GetBoolean() && denied.GetProperty("content").GetArrayLength() == 1 &&
+        Text(denied).Contains("call pick_target"), "no target, no image");
+    var bad = request(4, "tools/call", new { name = "screenshot", arguments = new { hwnd = 0 } });
+    Check(bad.GetProperty("isError").GetBoolean(), "arbitrary HWND rejected");
+});
+Serve("observe-only", ["--observe-only", "--idle-minutes", "5"], request =>
+{
+    foreach (var (tool, arguments) in new (string, object)[] { ("type", new { text = "a" }), ("click", new { frame_id = "f", x = 1, y = 1 }),
+        ("key", new { key = "Enter" }), ("scroll", new { amount = 1 }), ("scroll_to_end", new { }) })
+    {
+        var refused = request(5, "tools/call", new { name = tool, arguments });
+        Check(refused.GetProperty("isError").GetBoolean() && Text(refused).Contains("observe-only"), "observe-only refuses " + tool);
+    }
+    Check(Text(request(6, "tools/call", new { name = "status", arguments = new { } })).Contains("call pick_target"), "observe-only still observes");
+});
+var invalid = Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "desk-control.exe"), ["--idle-minutes", "0"])
+    { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true })!;
+Check(invalid.WaitForExit(5000) && invalid.ExitCode == 2, "invalid idle minutes rejected");
 Console.WriteLine($"{count} checks passed");

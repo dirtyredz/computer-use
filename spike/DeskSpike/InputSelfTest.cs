@@ -79,6 +79,11 @@ internal static class InputSelfTest
             Case("sentinel-approved-not-in-evidence", !approvedJson.Contains(sentinel) && approvedJson.Contains("sha256=") && calls.Count == 0, $"refused at gate (fake pin), injected {calls.Count}");
             var redacted = string.Join(" ", Evidence.RedactArgs(["type", "--text", sentinel, "--mode", "scan"]));
             Case("sentinel-args-redacted", !redacted.Contains(sentinel) && redacted.Contains("len=20"), redacted);
+            foreach (var probe in new[] { "e1", "e5" })
+            {
+                var evidence = System.Text.Json.JsonSerializer.Serialize(new { cmd = probe, args = Evidence.RedactArgs([probe, "--probe", sentinel, "--auto-confirm"]) }, Evidence.Json);
+                Case($"sentinel-{probe}-probe-redacted", !evidence.Contains(sentinel) && evidence.Contains("len=20") && evidence.Contains("--auto-confirm"), evidence.Replace(Environment.NewLine, " "));
+            }
         }
         finally { Input.Injector = real; Guard.PromptOverride = null; }
     }

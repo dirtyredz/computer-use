@@ -2,7 +2,8 @@
 param(
     [Parameter(Mandatory,Position=0)][string]$Project,
     [Parameter(ParameterSetName='Preview')][switch]$DryRun,
-    [Parameter(ParameterSetName='Write')][switch]$Apply
+    [Parameter(ParameterSetName='Write')][switch]$Apply,
+    [switch]$ObserveOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -19,6 +20,7 @@ for ($item = $directory; $null -ne $item; $item = $item.Parent) {
 }
 $exe = (Get-Item -LiteralPath (Join-Path $PSScriptRoot '../../src/DeskControl/bin/Release/net8.0-windows10.0.19041.0/desk-control.exe')).FullName
 $arguments = @('mcp','add','--scope','local','--transport','stdio','desk-control','--',$exe,'--project',$root)
+if ($ObserveOnly) { $arguments += '--observe-only' }
 if (!$Apply) {
     [pscustomobject]@{ workingDirectory = $root; command = 'claude'; arguments = $arguments } | ConvertTo-Json
     return

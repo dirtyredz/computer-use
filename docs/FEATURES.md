@@ -2,10 +2,12 @@
 
 ## Desk Control S1
 
-One owner-picked foreground window per server. Defaults include msrdc, Windows App, mstsc, Notepad and Calculator. Override the list with comma-separated process names via `--targets`. Every tool returns `target_state` and lease seconds.
+Any window the owner points at. `pick_target` shows a banner; the owner's next physical click on a window picks it (injected clicks are ignored, 60 s limit). Call it again at any time to switch windows, or after a stop or idle timeout. Control ends after 30 idle minutes (`--idle-minutes N`, 1-1440); every action resets the timer. No per-action confirms. Every tool returns `target_state` and `idle_remaining_s`.
 
+- `--observe-only` refuses every input tool (`type`, `click`, `key`, `scroll`, `scroll_to_end`); picking, screenshots, waits and status still work. Use it for a first run on a real session.
 - `screenshot` returns a project-local PNG path and frame ID. Optional `region` takes x, y, width and height in physical client pixels. `scale` is capped at a 1280-pixel long edge. Only `inline:true` includes image data.
 - `click(frame_id,x,y)` uses the latest matching frame for up to 30 seconds. Request another after input or a window change.
 - `scroll(amount)` uses signed wheel notches, positive down. `scroll_to_end` stops on unchanged pixels or after 20 steps. Both return a settled frame. Default parking is the client center. Pass frame_id, x and y together to select safe content.
-- `type(text,newline)` accepts up to 4096 UTF-16 units and defaults to `shift_enter`. Use `enter` only where it inserts a line. Use a separate `key` call for Enter/send. Review the returned frame for Unicode.
-- `wait_settled(timeout)` accepts 250–15000 ms. `status` probes the target. `end` revokes the lease and removes frames.
+- `type(text,newline)` accepts up to 4096 UTF-16 units and defaults to `shift_enter`. Use `enter` only where it inserts a line. Use a separate `key` call for Enter/send. Review the returned frame for Unicode. Refused while CapsLock is on (an RDP guest follows host lock keys and would type inverted case) unless `allowCapsLock:true`.
+- `wait_settled(timeout)` accepts 250–15000 ms. `status` probes the target and reports `caps_lock`, `num_lock`, `scroll_lock` and `observe_only`. `end` revokes control and removes frames.
+- Stop: **Ctrl+Alt+Shift+Scroll Lock** or the orange Stop button. Stopping hides the glow and deletes the session's frames; `pick_target` resumes.

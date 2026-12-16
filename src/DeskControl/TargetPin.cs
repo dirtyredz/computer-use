@@ -62,6 +62,17 @@ internal sealed class TargetPin(Window picked, Lease lease)
     public nint GlowHandle, StopHandle;
     int focusGeneration;
     public int FocusGeneration => Volatile.Read(ref focusGeneration);
+    public string ProcessName => picked.Content.Name;
+
+    /// <summary>
+    /// Stop chord pressed. The modifiers reached whichever window had focus; key-ups are injected only when that was
+    /// the target (to unstick the guest), never into an unrelated foreground window.
+    /// </summary>
+    public void StopByChord(nint foreground)
+    {
+        lease.Stop();
+        if (foreground == Handle) ThreadPool.QueueUserWorkItem(_ => Input.ReleaseStopModifiers());
+    }
 
     public void MonitorWindow()
     {

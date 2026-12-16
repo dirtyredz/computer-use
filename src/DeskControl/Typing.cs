@@ -2,6 +2,21 @@ using System.Text;
 
 namespace DeskControl;
 
+/// <summary>Host toggle keys. An RDP guest follows them, so CapsLock on would type inverted case.</summary>
+internal readonly record struct LockKeys(bool Caps, bool Num, bool Scroll)
+{
+    internal static Func<LockKeys> Reader = () =>
+        new((Native.GetKeyState(0x14) & 1) != 0, (Native.GetKeyState(0x90) & 1) != 0, (Native.GetKeyState(0x91) & 1) != 0);
+
+    public static LockKeys Read() => Reader();
+
+    public static void RequireCapsOff(bool allowed)
+    {
+        if (!allowed && Read().Caps)
+            throw new Refusal("CapsLock is on: the target would type inverted case. Ask the owner to turn it off, or pass allowCapsLock:true.", "ok");
+    }
+}
+
 internal sealed record Typing(List<Native.INPUT[]> Batches, bool Unicode)
 {
     public static Native.INPUT[] Named(string name)
