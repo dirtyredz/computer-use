@@ -1,0 +1,88 @@
+﻿using System.Runtime.InteropServices;
+
+namespace DeskSpike;
+
+/// <summary>
+/// Stop chord Ctrl+Alt+Shift+Backspace, watched two ways on one message-loop thread:
+/// RegisterHotKey (the plan's candidate) and a WH_KEYBOARD_LL hook (installed after mstsc, so it runs
+/// before mstsc's own hook). Never swallows keys; only the chord is recognised, nothing else is logged.
+/// </summary>
+internal sealed class StopWatcher : IDisposable
+{
+    const int HotkeyId = 0x5301;
+    const uint VK_BACK = 0x08;
+
+    readonly Thread _thread;
+    readonly ManualResetEventSlim _ready = new();
+    uint _threadId;
+    IntPtr _hook;
+    Native.LowLevelKeyboardProc? _proc;
+    System.Threading.Timer? _deadline;
+
+    public bool HotkeyRegistered { get; private set; }
+    public int HotkeyError { get; private set; }
+    public bool HookInstalled { get; private set; }
+    public volatile bool Stopped;
+    public string? StopSource;
+    public double StopAtMs;
+    public readonly List<object> Events = [];
+
+    public StopWatcher(DateTime deadlineUtc)
+    {
+        _thread = new Thread(Loop) { IsBackground = true, Name = "stop-watcher" };
+        _thread.Start();
+        _ready.Wait();
+        var due = deadlineUtc - DateTime.UtcNow;
+        _deadline = new System.Threading.Timer(_ => Trip("15-minute hard stop", false), null, due < TimeSpan.Zero ? TimeSpan.Zero : due, Timeout.InfiniteTimeSpan);
+    }
+
+    void Loop()
+    {
+        _threadId = Native.GetCurrentThreadId();
+        HotkeyRegistered = Native.RegisterHotKey(IntPtr.Zero, HotkeyId, Native.MOD_CONTROL | Native.MOD_ALT | Native.MOD_SHIFT | Native.MOD_NOREPEAT, VK_BACK);
+        if (!HotkeyRegistered) HotkeyError = Marshal.GetLastWin32Error();
+        _proc = HookProc;
+        _hook = Native.SetWindowsHookEx(Native.WH_KEYBOARD_LL, _proc, Native.GetModuleHandle(null), 0);
+        HookInstalled = _hook != IntPtr.Zero;
+        _ready.Set();
+        while (Native.GetMessage(out var msg, IntPtr.Zero, 0, 0) > 0)
+        {
+            if (msg.message == Native.WM_HOTKEY && msg.wParam.ToInt32() == HotkeyId) Trip("RegisterHotKey", null);
+        }
+        if (HotkeyRegistered) Native.UnregisterHotKey(IntPtr.Zero, HotkeyId);
+        if (HookInstalled) Native.UnhookWindowsHookEx(_hook);
+    }
+
+    IntPtr HookProc(int code, IntPtr w, IntPtr l)
+    {
+        if (code >= 0)
+        {
+            var k = Marshal.PtrToStructure<Native.KBDLLHOOKSTRUCT>(l);
+            var down = w == 0x100 || w == 0x104;
+            if (down && k.vkCode == VK_BACK && Held(0x11) && Held(0x12) && Held(0x10))
+                Trip("LowLevelHook", (k.flags & Native.LLKHF_INJECTED) != 0);
+        }
+        return Native.CallNextHookEx(_hook, code, w, l);
+    }
+
+    static bool Held(int vk) => (Native.GetAsyncKeyState(vk) & 0x8000) != 0;
+
+    void Trip(string source, bool? injected)
+    {
+        var at = Clock.Ms;
+        lock (Events) Events.Add(new { source, injected, atMs = Math.Round(at, 1) });
+        if (Stopped) return;
+        StopAtMs = at;
+        StopSource = source;
+        Stopped = true;
+    }
+
+    public void Dispose()
+    {
+        _deadline?.Dispose();
+        _deadline = null;
+        Native.PostThreadMessage(_threadId, Native.WM_QUIT, IntPtr.Zero, IntPtr.Zero);
+        _thread.Join(2000);
+    }
+}
+

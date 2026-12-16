@@ -1,0 +1,104 @@
+using System.Diagnostics;
+using System.Windows.Automation;
+
+namespace DeskSpike;
+
+/// <summary>Launches a synthetic target the harness owns and finds its new top-level window. Never adopts a pre-existing window.</summary>
+internal static class Targets
+{
+    public sealed record Launched(IntPtr Hwnd, string Kind, object Detail);
+
+    static bool IsNotepad(IntPtr h) => Native.Class(h) == "Notepad";
+    static bool IsCalc(IntPtr h) => Native.Class(h) == "ApplicationFrameWindow" && Native.Text(h) == "Calculator";
+    static bool IsMstsc(IntPtr h) => Native.Class(h) == "TscShellContainerClass";
+
+    public static Launched Launch(string kind, string? arg)
+    {
+        Func<IntPtr, bool> match = kind switch
+        {
+            "notepad" => IsNotepad,
+            "calc" => IsCalc,
+            "mstsc" => IsMstsc,
+            _ => throw new Refusal($"unknown target kind '{kind}'"),
+        };
+        var before = Native.TopLevelWindows().Where(h => Native.IsWindowVisible(h) && match(h)).ToHashSet();
+        if (before.Count > 0 && kind != "mstsc")
+            throw new Refusal($"a {kind} window is already open (possibly the owner's); refusing to launch beside it");
+
+        string file, args;
+        switch (kind)
+        {
+            case "notepad":
+                var doc = Evidence.PathFor("notepad-target.txt");
+                File.WriteAllText(doc, "DeskSpike synthetic target\r\n");
+                (file, args) = ("notepad.exe", $"\"{doc}\"");
+                break;
+            case "calc":
+                (file, args) = ("calc.exe", "");
+                break;
+            default:
+                if (string.IsNullOrEmpty(arg) || !File.Exists(arg)) throw new Refusal("mstsc needs --rdp <file>");
+                (file, args) = ("mstsc.exe", $"\"{arg}\"");
+                break;
+        }
+        Process.Start(new ProcessStartInfo(file, args) { UseShellExecute = true });
+
+        var deadline = Clock.Ms + 20000;
+        while (Clock.Ms < deadline)
+        {
+            var found = Native.TopLevelWindows().FirstOrDefault(h => Native.IsWindowVisible(h) && match(h) && !before.Contains(h) && !Cloaked(h));
+            if (found != IntPtr.Zero)
+            {
+                Thread.Sleep(800); // let the first paint land
+                return new Launched(found, kind, kind == "notepad" ? NotepadTabs(found) : new { title = Native.Text(found) });
+            }
+            Thread.Sleep(100);
+        }
+        throw new Refusal($"no new {kind} window appeared within 20 s");
+    }
+
+    /// <summary>Independent ground truth via UI Automation (local targets only; mstsc is a bitmap, returns null).</summary>
+    public static string? Readback(Session s)
+    {
+        try
+        {
+            var root = AutomationElement.FromHandle(s.Handle);
+            if (s.Kind == "notepad")
+            {
+                var doc = root.FindFirst(TreeScope.Descendants, new OrCondition(
+                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Document),
+                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit)));
+                if (doc?.TryGetCurrentPattern(TextPattern.Pattern, out var tp) == true) return ((TextPattern)tp).DocumentRange.GetText(4000);
+                if (doc?.TryGetCurrentPattern(ValuePattern.Pattern, out var vp) == true) return ((ValuePattern)vp).Current.Value;
+                return null;
+            }
+            if (s.Kind == "calc")
+            {
+                var res = root.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "CalculatorResults"));
+                return res?.Current.Name;
+            }
+        }
+        catch (Exception e) { return "readback error: " + e.Message; }
+        return null;
+    }
+
+    static bool Cloaked(IntPtr h) => Native.DwmGetWindowAttribute(h, Native.DWMWA_CLOAKED, out int v, 4) == 0 && v != 0;
+
+    /// <summary>
+    /// Windows 11 Notepad may restore earlier tabs (owner content). Only a single-tab window showing our
+    /// synthetic file may be pinned.
+    /// </summary>
+    static object NotepadTabs(IntPtr h)
+    {
+        var root = AutomationElement.FromHandle(h);
+        var tabs = root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.TabItem));
+        var names = tabs.Cast<AutomationElement>().Select(t => t.Current.Name).ToList();
+        var ours = names.Count == 1 && names[0].Contains("notepad-target", StringComparison.OrdinalIgnoreCase);
+        if (!ours)
+        {
+            Native.PostMessage(h, Native.WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+            throw new Refusal($"Notepad opened with {names.Count} tab(s), not only the synthetic file; closed it, not pinning");
+        }
+        return new { tabCount = names.Count };
+    }
+}
