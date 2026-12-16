@@ -3,6 +3,7 @@ namespace DeskControl;
 internal sealed class Refusal(string message, string state = "lost") : Exception(message)
 {
     public string State => state;
+    public string? Note { get; init; }
 }
 
 /// <summary>Control of one picked target. Ends on stop, lock or after idleMs without an action; Touch renews it.</summary>

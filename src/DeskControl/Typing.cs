@@ -61,4 +61,21 @@ internal sealed record Typing(List<Native.INPUT[]> Batches, bool Unicode)
         }
         return new(result, unicode);
     }
+
+    public const int PaceMs = 15;
+    internal static Action<int> Pause = Thread.Sleep;
+
+    /// <summary>
+    /// One character per SendInput batch, paced. Every batch re-runs the gate (owner takeover, focus, lease, modifiers);
+    /// any refusal stops immediately and says how many characters were typed. Batches are atomic, so nothing stays held.
+    /// </summary>
+    public void Send(Action<Native.POINT?> gate)
+    {
+        for (int typed = 0; typed < Batches.Count; typed++)
+        {
+            try { Input.SendBatch(gate, Batches[typed]); }
+            catch (Refusal e) { throw new Refusal(e.Message, e.State) { Note = $"typed {typed} of {Batches.Count} characters before stopping" }; }
+            if (typed < Batches.Count - 1) Pause(PaceMs);
+        }
+    }
 }

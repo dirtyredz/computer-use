@@ -200,11 +200,7 @@ internal sealed class Tools(FrameStore store, TimeSpan idle, bool observeOnly, C
                         var previousText = !plan.Unicode || pin.Remote ? before.Readback :
                             ScreenGuard.Read(before.Pixels, before.Image.Size);
                         LogInput(name);
-                        foreach (var batch in plan.Batches)
-                        {
-                            Input.SendBatch(Gate, batch);
-                            if (plan.Unicode) Thread.Sleep(25);
-                        }
+                        plan.Send(Gate);
                         if (plan.Unicode)
                         {
                             Thread.Sleep(260);
@@ -223,7 +219,7 @@ internal sealed class Tools(FrameStore store, TimeSpan idle, bool observeOnly, C
         }
         catch (Refusal e)
         {
-            error = e.Message;
+            error = e.Note == null ? e.Message : e.Message + "; " + e.Note;
             state = e.State;
             if (state is "locked" or "disconnected" || e.Message == "short delivery" ||
                 e.Message is "target changed" or "cannot verify target" or "missing window")

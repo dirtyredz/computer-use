@@ -364,4 +364,61 @@ Check(take.Count == 3, "injected events extend the window");
     Check(strikeTake.Count == 2 && strikes == 1, "strike state survives a cancelled pick");
     Check(pickGate.TryPublish(pickGate.Begin(), strikeTake.Reset) && strikeTake.Count == 0, "published pick resets strikes");
 }
+{
+    Input.OwnerModifiersHeld = () => false;
+    Check(MouseWatcher.IsOurs(Native.LLMHF_INJECTED, Input.Tag), "tagged injected is ours");
+    Check(!MouseWatcher.IsOurs(Native.LLMHF_INJECTED, 0), "untagged injected is not ours");
+    Check(!MouseWatcher.IsOurs(0, Input.Tag), "tag without injected flag is not ours");
+    var tagged = new List<Native.INPUT[]>();
+    Input.Injector = b => { tagged.Add(b); return (uint)b.Length; };
+    Input.Pointer(_ => { }, 5, 5);
+    Input.SendBatch(_ => { }, Typing.Named("shift_enter"));
+    Check(tagged.SelectMany(b => b).All(i => (i.type == Native.INPUT_KEYBOARD ? i.u.ki.dwExtraInfo : i.u.mi.dwExtraInfo) == Input.Tag),
+        "every mouse and key event is tagged");
+    var tc = 100_000L;
+    var tt = new MouseTakeover(() => tc, () => { });
+    tt.Begin();
+    tt.Feed(MouseWatcher.IsOurs(Native.LLMHF_INJECTED, Input.Tag), MouseTakeover.Kind.Click, 1, 1);
+    Check(tt.Count == 0, "tagged injected ignored by takeover");
+    tt.Feed(MouseWatcher.IsOurs(Native.LLMHF_INJECTED, 0), MouseTakeover.Kind.Click, 1, 1);
+    Check(tt.Count == 1, "untagged injected counts as real owner input");
+
+    var plan = Typing.Plan("abcd", "enter", layout);
+    var sent = new List<Native.INPUT[]>();
+    var sleeps = new List<int>();
+    Input.Injector = b => { sent.Add(b); return (uint)b.Length; };
+    Typing.Pause = sleeps.Add;
+    plan.Send(_ => { });
+    Check(sent.Count == 4 && sent.All(b => b.Length == 2 || b.Length == 4) && sleeps.SequenceEqual([15, 15, 15]),
+        "one character per batch with 15 ms pacing");
+
+    string Typed(Action<int> gateAt)
+    {
+        sent.Clear();
+        var n = 0;
+        try { plan.Send(_ => gateAt(n++)); }
+        catch (Refusal e) { return e.Note ?? ""; }
+        return "none";
+    }
+    Check(Typed(i => { if (i == 2) throw new Refusal("focus lost", "covered"); }) == "typed 2 of 4 characters before stopping" && sent.Count == 2,
+        "typing aborts mid-string when focus changes");
+    Check(Typed(i => { if (i == 1) throw new Refusal("owner interference", "covered"); }).StartsWith("typed 1 of 4"), "typing aborts on takeover pending");
+    var stopLease = new Lease(() => time, 1_800_000);
+    Check(Typed(i => { if (i == 3) stopLease.Stop(); stopLease.Require(); }).StartsWith("typed 3 of 4"), "typing aborts when the lease stops");
+
+    var held = true;
+    Input.OwnerModifiersHeld = () => held;
+    sent.Clear();
+    Refuses(() => Input.SendBatch(_ => { }, Typing.Named("enter")), "modifier held refuses key", "covered");
+    Refuses(() => Input.Pointer(_ => { }, 1, 1), "modifier held refuses click", "covered");
+    Check(sent.Count == 0, "nothing injected while a modifier is held");
+    var polls = 0;
+    Input.OwnerModifiersHeld = () => polls++ >= 2;
+    sent.Clear();
+    var note = "";
+    try { plan.Send(_ => { }); } catch (Refusal e) { note = e.Note ?? ""; }
+    Check(sent.Count == 2 && note.StartsWith("typed 2 of 4"), "typing aborts when a modifier becomes held");
+    Input.OwnerModifiersHeld = () => false;
+    Typing.Pause = Thread.Sleep;
+}
 Console.WriteLine($"{count} checks passed");

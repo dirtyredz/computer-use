@@ -143,7 +143,7 @@ internal sealed class TargetPin(Window picked, Lease lease)
 
     public void BeforeBatch(Geometry expected, nint layout, Native.POINT? point)
     {
-        if (layout != Layout || new[] { 1, 2, 4, 16, 17, 18, 91, 92 }.Any(v => Native.GetAsyncKeyState(v) < 0))
+        if (layout != Layout || new[] { 1, 2, 4 }.Any(v => Native.GetAsyncKeyState(v) < 0))
             throw new Refusal("physical input or layout change", "covered");
         Check(expected, point);
     }

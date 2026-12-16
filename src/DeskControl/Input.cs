@@ -9,6 +9,13 @@ namespace DeskControl;
 internal static class Input
 {
     const ushort ScanLShift = 0x2A;
+    /// <summary>Stamped into dwExtraInfo of every event we inject so the hooks can tell ours from other software's.</summary>
+    internal static readonly nint Tag = 0x4B534544;
+
+    /// <summary>True when the owner physically holds Shift/Ctrl/Alt/Win. Tests replace it.</summary>
+    internal static Func<bool> OwnerModifiersHeld = () =>
+        new[] { 0x10, 0x11, 0x12, 0x5B, 0x5C }.Any(v => Native.GetAsyncKeyState(v) < 0);
+
     static readonly int Size = Marshal.SizeOf<Native.INPUT>();
 
     /// <summary>The real injector; tests replace it. Releases on a short insertion also go through it.</summary>
@@ -21,6 +28,7 @@ internal static class Input
     /// </summary>
     static void Send(Action<Native.POINT?> gate, Native.INPUT[] batch, Native.POINT? at = null)
     {
+        if (OwnerModifiersHeld()) throw new Refusal("owner is holding a modifier key, release it and retry", "covered");
         gate(at);
         var n = Injector(batch);
         if (n < batch.Length)
@@ -70,7 +78,7 @@ internal static class Input
     internal static Native.INPUT Key(ushort vk, ushort scan, uint flags) => new()
     {
         type = Native.INPUT_KEYBOARD,
-        u = new Native.InputUnion { ki = new Native.KEYBDINPUT { wVk = vk, wScan = scan, dwFlags = flags } },
+        u = new Native.InputUnion { ki = new Native.KEYBDINPUT { wVk = vk, wScan = scan, dwFlags = flags, dwExtraInfo = Tag } },
     };
 
     /// <summary>Text via hardware scan codes for the given layout. Null when the char cannot be typed that way.</summary>
@@ -110,7 +118,7 @@ internal static class Input
         int vw = Native.GetSystemMetrics(Native.SM_CXVIRTUALSCREEN), vh = Native.GetSystemMetrics(Native.SM_CYVIRTUALSCREEN);
         int nx = (int)Math.Round((x - vx) * 65535.0 / (vw - 1)), ny = (int)Math.Round((y - vy) * 65535.0 / (vh - 1));
         const uint abs = Native.MOUSEEVENTF_ABSOLUTE | Native.MOUSEEVENTF_VIRTUALDESK;
-        Native.INPUT M(uint f) => new() { type = Native.INPUT_MOUSE, u = new Native.InputUnion { mi = new Native.MOUSEINPUT { dx = nx, dy = ny, dwFlags = f | abs } } };
+        Native.INPUT M(uint f) => new() { type = Native.INPUT_MOUSE, u = new Native.InputUnion { mi = new Native.MOUSEINPUT { dx = nx, dy = ny, dwFlags = f | abs, dwExtraInfo = Tag } } };
         var action = M(0x0800);
         action.u.mi.mouseData = unchecked((uint)(-120 * wheel));
         Send(gate, wheel == 0 ? [M(Native.MOUSEEVENTF_MOVE), M(Native.MOUSEEVENTF_LEFTDOWN), M(Native.MOUSEEVENTF_LEFTUP)] : [M(Native.MOUSEEVENTF_MOVE), action], new Native.POINT { X = x, Y = y });

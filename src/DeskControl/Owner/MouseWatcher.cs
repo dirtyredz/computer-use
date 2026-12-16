@@ -17,6 +17,9 @@ internal sealed class MouseWatcher : IDisposable
         if (hook == 0) throw new Refusal("mouse takeover unavailable");
     }
 
+    /// <summary>Ours only when injected AND carrying our tag; other software's injected input counts as the owner's.</summary>
+    internal static bool IsOurs(uint flags, nint extra) => (flags & Native.LLMHF_INJECTED) != 0 && extra == Input.Tag;
+
     nint Hook(int code, nint w, nint l)
     {
         if (code >= 0)
@@ -29,7 +32,7 @@ internal sealed class MouseWatcher : IDisposable
                 _ => MouseTakeover.Kind.Click,
             };
             if ((uint)w is 0x200 or 0x201 or 0x204 or 0x207 or 0x20A or 0x20B or 0x20E)
-                takeover.Feed((m.flags & Native.LLMHF_INJECTED) != 0, kind, m.pt.X, m.pt.Y);
+                takeover.Feed(IsOurs(m.flags, m.dwExtraInfo), kind, m.pt.X, m.pt.Y);
         }
         return Native.CallNextHookEx(hook, code, w, l);
     }
