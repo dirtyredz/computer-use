@@ -54,12 +54,15 @@ internal sealed record Typing(List<Native.INPUT[]> Batches)
         if (IsVkKey(last))
         {
             var vk = VkOf(last);
-            key = [Input.Key(vk, 0, 0), Input.Key(vk, 0, Native.KEYEVENTF_KEYUP)];
+            key = [ScanKey(vk, 0), ScanKey(vk, Native.KEYEVENTF_KEYUP)];
         }
         else if (last.Equals("shift_enter", StringComparison.OrdinalIgnoreCase)) throw new Refusal("unsupported key");
         else key = Named(last);
-        return [.. mods.Select(v => Input.Key(v, 0, 0)), .. key, .. Enumerable.Reverse(mods).Select(v => Input.Key(v, 0, Native.KEYEVENTF_KEYUP))];
+        return [.. mods.Select(v => ScanKey(v, 0)), .. key, .. Enumerable.Reverse(mods).Select(v => ScanKey(v, Native.KEYEVENTF_KEYUP))];
     }
+
+    /// <summary>Scan-code event (wVk 0) like the named keys: an RDP client forwards the scan code to the guest.</summary>
+    static Native.INPUT ScanKey(ushort vk, uint flags) => Input.Key(0, Input.ScanOf(vk), Native.KEYEVENTF_SCANCODE | flags);
 
     static bool IsVkKey(string k) =>
         k.Length == 1 && char.IsAsciiLetterOrDigit(k[0]) ||

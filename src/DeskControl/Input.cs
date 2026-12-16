@@ -91,7 +91,10 @@ internal static class Input
 
     /// <summary>Key-ups for Ctrl/Alt/Shift after the stop chord. Release-only, so deliberately ungated.</summary>
     public static void ReleaseStopModifiers() =>
-        Release([.. new ushort[] { 0x10, 0x12, 0x11 }.Select(vk => Key(vk, (ushort)Native.MapVirtualKeyEx(vk, 0, Native.GetKeyboardLayout(0)), Native.KEYEVENTF_KEYUP))]);
+        Release([.. new ushort[] { 0x10, 0x12, 0x11 }.Select(vk => Key(vk, ScanOf(vk), Native.KEYEVENTF_KEYUP))]);
+
+    /// <summary>Hardware scan code for a virtual key on the current layout (RDP clients forward scan codes, not VKs).</summary>
+    internal static ushort ScanOf(ushort vk) => (ushort)Native.MapVirtualKeyEx(vk, 0, Native.GetKeyboardLayout(0));
 
     /// <summary>Left click at a physical screen point using absolute virtual-desktop coordinates.</summary>
     public static void Pointer(Action<Native.POINT?> gate, int x, int y, int wheel = 0)

@@ -82,14 +82,15 @@ Check(Typing.Plan("a\n", "enter").Batches.Last().Length == 2, "explicit enter");
         uni[1][0].u.ki.wScan == 'A' && uni[2][0].u.ki.wScan == 0xE9 && uni[3].Length == 4, "text is Unicode events, no Shift or VK, pair in one batch");
     Check(Typing.Plan("\t", "enter").Batches.Single().Length == 2, "tab stays a key");
     var cs = Typing.Chord("ctrl+s");
-    Check(cs.Select(i => i.u.ki.wVk).SequenceEqual(new ushort[] { 0x11, 0x53, 0x53, 0x11 }) &&
+    Check(cs.Select(i => i.u.ki.wScan).SequenceEqual(new ushort[] { 0x1D, Input.ScanOf(0x53), Input.ScanOf(0x53), 0x1D }) &&
+        cs.All(i => i.u.ki.wVk == 0 && (i.u.ki.dwFlags & Native.KEYEVENTF_SCANCODE) != 0 && i.u.ki.dwExtraInfo == Input.Tag) &&
         cs.Select(i => (i.u.ki.dwFlags & Native.KEYEVENTF_KEYUP) != 0).SequenceEqual([false, false, true, true]), "ctrl+s one batch down/up order");
     var css = Typing.Chord("Ctrl+Shift+S");
-    Check(css.Select(i => i.u.ki.wVk).SequenceEqual(new ushort[] { 0x11, 0x10, 0x53, 0x53, 0x10, 0x11 }) &&
+    Check(css.Select(i => i.u.ki.wScan).SequenceEqual(new ushort[] { 0x1D, 0x2A, Input.ScanOf(0x53), Input.ScanOf(0x53), 0x2A, 0x1D }) &&
         css.Select(i => (i.u.ki.dwFlags & Native.KEYEVENTF_KEYUP) != 0).SequenceEqual([false, false, false, true, true, true]), "ctrl+shift+s order, mods released reversed");
     var at = Typing.Chord("alt+Tab");
-    Check(at.Length == 4 && at[0].u.ki.wVk == 0x12 && at[1].u.ki.wScan == 15 && at[3].u.ki.wVk == 0x12, "alt+Tab uses the named key");
-    Check(Typing.Chord("ctrl+F5")[1].u.ki.wVk == 0x74, "function key chord");
+    Check(at.Length == 4 && at[0].u.ki.wScan == 0x38 && at[1].u.ki.wScan == 15 && at[3].u.ki.wScan == 0x38, "alt+Tab uses the named key");
+    Check(Typing.Chord("ctrl+F5")[1].u.ki.wScan == Input.ScanOf(0x74), "function key chord");
     Check(Typing.Chord("Enter").Length == 2 && Typing.Chord("shift_enter").Length == 4, "single named keys unchanged");
     Refuses(() => Typing.Chord("win+x"), "win chord refused");
     Refuses(() => Typing.Chord("ctrl+win+x"), "win in chord refused");
@@ -101,6 +102,15 @@ Check(Typing.Plan("a\n", "enter").Batches.Last().Length == 2, "explicit enter");
     Input.OwnerModifiersHeld = () => true;
     Refuses(() => Input.SendBatch(_ => { }, Typing.Chord("ctrl+s")), "owner modifiers refuse chords", "covered");
     Input.OwnerModifiersHeld = () => false;
+}
+{
+    var held = Typing.Chord("ctrl+shift+s");
+    Input.Injector = batch => { calls.Add(batch); return calls.Count == 1 ? 4u : (uint)batch.Length; };
+    Refuses(() => Input.SendBatch(_ => { }, held), "short ctrl+shift+s");
+    Check(calls.Count == 2 && calls[1].Length == 2 && calls[1][0].u.ki.wScan == 0x2A && calls[1][1].u.ki.wScan == 0x1D &&
+        calls[1].All(i => (i.u.ki.dwFlags & Native.KEYEVENTF_KEYUP) != 0), "cut chord releases shift then ctrl only");
+    calls.Clear();
+    Input.Injector = batch => { calls.Add(batch); return calls.Count == 1 ? (uint)batch.Length - 1 : (uint)batch.Length; };
 }
 Refuses(() => Input.SendBatch(_ => { }, Typing.Named("shift_enter")), "short chord");
 Check(calls.Count == 2 && calls[1].Length == 1 && calls[1][0].u.ki.wScan == 42 &&
