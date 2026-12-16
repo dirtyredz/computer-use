@@ -230,3 +230,22 @@ Independent `validator` only, following `agents/validator.md`. The orchestrator 
 | 4 | "i want to add to the computer use tool a slight orange glow around the mouse" | S1 (guardrail + indicator work) | While desk-control is active/driving, a soft orange glow follows the pointer: click-through, topmost, never focused, never present in the agent's own captures; Command Deck's orange. Verified on Notepad/Calculator and via mstsc. | kept (mockup first) |
 
 Design notes: glow = layered click-through topmost window (WS_EX_LAYERED|TRANSPARENT|NOACTIVATE|TOOLWINDOW), never takes focus; excluded from captures by design (HWND-only capture of the pinned target + SetWindowDisplayAffinity WDA_EXCLUDEFROMCAPTURE as defense in depth). It shows the owner who has the mouse; hidden when the lease ends or stop fires. Rests/moving/clicking states per mockup docs/plans/glow-mockup/.
+
+## S1 requirements from the integration lead (2026-12-16, via Skippy; source: the integration requirements, generic, no work data)
+Owner asks stay first (rows 1-4 above). These refine S1; none narrows an owner row. M = must, S = should.
+
+| # | Need | Plan handling | Status |
+|---|---|---|---|
+| 1 M | Read long scrolling output: scroll by amount, scroll-to-bottom, frame valid after scroll | `scroll(amount)` and `scroll_to_end` tools; each returns a fresh settled frame with a new frame id (WGC + settle, per S0). Scroll-to-end = wheel until frame stops changing, bounded count. | S1 |
+| 4 M | Multi-line typing; Enter-inserts-newline vs Enter-sends is explicit | `type` takes text with newlines sent as Shift+Enter by default (configurable per target: `newline=shift_enter|enter`); a separate `key(Enter)`/`send` is a distinct tool call and a distinct confirm. Never infer from the app. | S1 |
+| 5 M | Owner confirm shows full text before typing; separate confirm to send | Review panel shows the complete text and marked click point; typing and sending are two confirms (already the plan's per-action rule). | S1 |
+| 7 M | Visible lease time-left, expired status, clean `end` | `status` returns lease_remaining_s/expired; on-screen indicator (next to the pointer glow) shows time left; `end` revokes and deletes frames. | S1 |
+| 8 M | Observe-only mode, no per-action confirms for read-back | Observe tier (screenshots; settle waits) is one session approval. **Owner decision needed:** may Observe also allow wheel-scroll and PageUp/PageDown/End/Home keys without per-action confirm? (They can still change state in odd apps; plan default = scroll needs confirm only in Drive tier, so reading long output needs this relaxation.) Proposal: Observe allows wheel scroll only, never keys or clicks. | S1, **owner OK needed** |
+| 9 M | Browser-hosted remote desktop | Not covered by desk-control as a target (an RDP/VDI client window is). A browser page is a window too and works as a pinned HWND, but the right tool is isolated Playwright/Chrome with DOM access. Depends on owner Q2; default: mstsc/Citrix-style client window = desk-control, browser page = Playwright. | open (owner Q2) |
+| 10 M | Lost window / lock screen / disconnect as explicit status | Every tool result carries `target_state`: ok / minimized / covered / lost / locked / disconnected / blank (blank-frame + mstsc disconnect dialog detection); no image returned unless ok. Lock/MFA => auto-end. | S1 |
+| 2 S | Zoom/crop for small text | `screenshot(region, scale)` crop of the pinned window only (still HWND-only capture); promoted from S4 to S1 (cheap, reads same frame). | S1 (promoted) |
+| 3 S | Owner-gated copy-selection returning text | Needs the clipboard; clipboard redirection stays off. Proposal: S2+ `copy_selection` with a separate owner confirm, reads the guest clipboard via the already-enabled-for-this-call redirection, returns text, then disables it. Not S1. Unproven in S0. | deferred, Docket |
+| 6 S | Wait for new output / settled | `wait_settled(timeout)`; "output finished" = N consecutive stable frames. Success cannot be proven, only stability. | S1 |
+| 11 S | Approve->action timing | S0 harness already records ack and change latencies; S1 logs approve->action duration per call (no content). | S1 |
+
+Not needed (confirmed): multi-monitor/DPI, third-party app control, anything outside one approved window.
