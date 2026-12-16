@@ -251,3 +251,5 @@ Owner asks stay first (rows 1-4 above). These refine S1; none narrows an owner r
 Not needed (confirmed): multi-monitor/DPI, third-party app control, anything outside one approved window.
 
 **Decision (Skippy, 2026-12-16), row 8:** the Observe tier may wheel-scroll without a per-action confirm. No keys, no clicks; the pointer is parked over the target's content area, never over an input field, slider or dropdown (the wheel can change their values). Every scroll is logged. Skippy tells the owner.
+
+**Decision (owner, via Skippy, 2026-12-16), row 4 pointer glow:** use the 36 px size: 36 px radius, alpha 0.32, 6 px blur, colour #FF8A33 (Command Deck accent). The click ring pulses; the glow is hidden when stopped. Mockup: docs/plans/glow-mockup/ (index.html, preview.png). In S1.
