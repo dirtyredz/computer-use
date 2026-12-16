@@ -52,7 +52,8 @@ internal sealed class Tools(FrameStore store, TimeSpan idle, bool observeOnly) :
                 throw new Refusal("observe-only mode: input tools are disabled (restart without --observe-only)", Current == null ? "lost" : "ok") { Code = "observe-only" };
             if (name == "end")
             {
-                Dispose();
+                Current?.Lease.Stop("ended");
+                cleanup.Run(store.Purge);
                 state = "lost";
                 fields["ended"] = true;
             }
