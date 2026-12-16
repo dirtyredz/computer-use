@@ -42,6 +42,7 @@ internal static class InputSelfTest
             // 5: stop-chord swallow decisions.
             var c = new StopChord();
             var bare = c.Feed(0x08, true, false, false, false);
+            c.Feed(0x08, false, false, false, false);
             var down = c.Feed(0x08, true, true, true, true);
             var rep = c.Feed(0x08, true, true, true, true);
             var up = c.Feed(0x08, false, true, true, true);
@@ -50,6 +51,42 @@ internal static class InputSelfTest
             Case("chord-swallows-final-key-and-trips-once",
                 bare is { Trip: false, Swallow: false } && down is { Trip: true, Swallow: true } && rep is { Trip: false, Swallow: true }
                 && up is { Trip: false, Swallow: true } && other is { Trip: false, Swallow: false } && again.Trip, "bare/down/repeat/up/other/again");
+
+            var c2 = new StopChord();
+            var fwdDown = c2.Feed(0x08, true, true, false, false);
+            var fwdRep = c2.Feed(0x08, true, true, true, true);
+            var fwdUp = c2.Feed(0x08, false, true, true, true);
+            Case("chord-forwarded-down-gets-its-up",
+                fwdDown == default && fwdRep == default && fwdUp == default && c2.Feed(0x08, true, true, true, true).Trip, "early down/repeat/up pass, next press trips");
+
+            var released = 0;
+            Action? queued = null;
+            var tgt = new IntPtr(7);
+            var fg = tgt;
+            StopWatcher.ReleaseIfTarget(tgt, tgt, () => fg, a => queued = a, () => released++);
+            fg = new IntPtr(9);
+            queued!();
+            Case("chord-release-focus-moved-injects-nothing", released == 0, $"released {released}");
+            fg = tgt; queued!();
+            Case("chord-release-target-foreground-injects", released == 1, $"released {released}");
+            queued = null;
+            StopWatcher.ReleaseIfTarget(new IntPtr(9), tgt, () => tgt, a => queued = a, () => released++);
+            Case("chord-release-other-foreground-queues-nothing", queued == null && released == 1, "not queued");
+
+            // evidence output is confined to the project's .tmp/s0.
+            var root = Path.Combine(Path.GetTempPath(), "deskspike-root-" + Guid.NewGuid().ToString("N"));
+            var outside = Path.Combine(Path.GetTempPath(), "deskspike-outside-" + Guid.NewGuid().ToString("N"));
+            var refusedOut = false;
+            try { Evidence.Allowed(outside, root); } catch (Refusal) { refusedOut = true; }
+            var sibling = false;
+            try { Evidence.Allowed(Path.Combine(root, ".tmp", "s0-evil"), root); } catch (Refusal) { sibling = true; }
+            Case("evidence-dir-outside-s0-refused", refusedOut && sibling && !Directory.Exists(outside) && !Directory.Exists(root), "refused before creating anything");
+            Case("evidence-dir-inside-s0-allowed", Evidence.Allowed(Path.Combine(root, ".tmp", "s0", "x"), root).EndsWith("x") && Evidence.Allowed(null, root).EndsWith("s0"), "inside allowed");
+
+            // E1 readback goes through Summarize: never the text itself.
+            const string probeText = "SENTINEL-readback-text";
+            var summary = System.Text.Json.JsonSerializer.Serialize(Targets.Summarize("prefix " + probeText, probeText), Evidence.Json);
+            Case("sentinel-readback-summary-redacted", !summary.Contains(probeText) && summary.Contains("sha256=") && summary.Contains("true"), summary.Replace(Environment.NewLine, " "));
 
             // 2: only the harness-started, host-titled mstsc window may be pinned.
             var a = new IntPtr(1); var b = new IntPtr(2);
@@ -64,7 +101,7 @@ internal static class InputSelfTest
             const string sentinel = "SENTINEL-s3cr3t-text";
             calls.Clear();
             var session = new Session { Hwnd = 0, Pid = 1, Process = "DeskSpike", ContentProcess = "DeskSpike", Kind = "selftest", Title = "selftest", DeadlineUtc = DateTime.UtcNow.AddMinutes(1), Persist = false };
-            using var stop = new StopWatcher(session.DeadlineUtc);
+            using var stop = new StopWatcher(session.DeadlineUtc, session.Handle);
             string? prompt = null;
             Guard.PromptOverride = p => { prompt = p; return "n"; };
             try

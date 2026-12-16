@@ -9,29 +9,39 @@ internal static class Evidence
 
     public static string Root { get; } = ResolveRoot();
 
-    static string ResolveRoot()
+    static string ResolveRoot() => Directory.CreateDirectory(Allowed(Environment.GetEnvironmentVariable("DESKSPIKE_OUT"), ProjectRoot())).FullName;
+
+    /// <summary>DESKSPIKE_OUT may only name the project's .tmp/s0 (or a folder under it); refuses before anything is created.</summary>
+    public static string Allowed(string? requested, string projectRoot)
     {
-        var env = Environment.GetEnvironmentVariable("DESKSPIKE_OUT");
-        if (!string.IsNullOrEmpty(env)) return Directory.CreateDirectory(env).FullName;
+        var allowed = Path.GetFullPath(Path.Combine(projectRoot, ".tmp", "s0"));
+        if (string.IsNullOrEmpty(requested)) return allowed;
+        var full = Path.GetFullPath(requested);
+        var prefix = allowed.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        if (!full.Equals(allowed, StringComparison.OrdinalIgnoreCase) && !full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            throw new Refusal($"DESKSPIKE_OUT must be inside {allowed}");
+        return full;
+    }
+
+    static string ProjectRoot()
+    {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir != null)
         {
             var git = Path.Combine(dir.FullName, ".git");
-            if (Directory.Exists(git)) return Make(dir.FullName);
+            if (Directory.Exists(git)) return dir.FullName;
             if (File.Exists(git))
             {
                 // linked worktree: "gitdir: <main>/.git/worktrees/<name>"
                 var line = File.ReadAllText(git).Trim();
                 var gitdir = line.StartsWith("gitdir:") ? line[7..].Trim() : "";
                 var main = Directory.GetParent(gitdir)?.Parent?.Parent?.FullName;
-                return Make(main ?? dir.FullName);
+                return main ?? dir.FullName;
             }
             dir = dir.Parent;
         }
         throw new InvalidOperationException("repo root not found");
     }
-
-    static string Make(string repo) => Directory.CreateDirectory(Path.Combine(repo, ".tmp", "s0")).FullName;
 
     public static string NewId(string prefix) => $"{prefix}-{DateTime.UtcNow:yyyyMMdd-HHmmss-fff}";
 

@@ -61,7 +61,7 @@ object Status()
     var s = Session.Load();
     string? invalid = null;
     try { s.Validate(); } catch (Refusal e) { invalid = e.Message; }
-    return new { s, invalid, remainingMin = Math.Round(s.Remaining.TotalMinutes, 2), foreground = Native.GetForegroundWindow() == s.Handle, readback = Targets.Readback(s) };
+    return new { s, invalid, remainingMin = Math.Round(s.Remaining.TotalMinutes, 2), foreground = Native.GetForegroundWindow() == s.Handle, readback = Targets.ReadbackSummary(s) };
 }
 
 object CaptureCmd()
@@ -77,7 +77,7 @@ object CaptureCmd()
 object WithInput(Func<Actions, object> body, bool? frontOverride = null)
 {
     var s = Pinned();
-    using var stop = new StopWatcher(s.DeadlineUtc);
+    using var stop = new StopWatcher(s.DeadlineUtc, s.Handle);
     var result = body(new Actions(s, stop, auto, frontOverride ?? front));
     return new { stopHotkeyRegistered = stop.HotkeyRegistered, stopHotkeyError = stop.HotkeyError, stopHookInstalled = stop.HookInstalled, stopped = stop.Stopped, stopSource = stop.StopSource, result };
 }
@@ -85,7 +85,7 @@ object WithInput(Func<Actions, object> body, bool? frontOverride = null)
 object E5()
 {
     var s = Pinned();
-    using var stop = new StopWatcher(s.DeadlineUtc);
+    using var stop = new StopWatcher(s.DeadlineUtc, s.Handle);
     return Experiments.E5(s, stop, auto, Opt("probe") ?? "5");
 }
 

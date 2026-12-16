@@ -134,6 +134,12 @@ internal static class Targets
         return null;
     }
 
+
+    /// <summary>Readback for evidence and console: comparison result, length and sha256 prefix only, never the text.</summary>
+    public static object ReadbackSummary(Session s, string? expected = null) => Summarize(Readback(s), expected);
+
+    public static object Summarize(string? text, string? expected) =>
+        text == null ? new { available = false } : new { available = true, matchesExpected = expected == null ? (bool?)null : text.Contains(expected), described = Evidence.Describe(text) };
     static bool Cloaked(IntPtr h) => Native.DwmGetWindowAttribute(h, Native.DWMWA_CLOAKED, out int v, 4) == 0 && v != 0;
 
     /// <summary>

@@ -29,7 +29,7 @@ internal static class Experiments
         Native.ShowWindow(h, Native.SW_RESTORE);
         Thread.Sleep(500);
         steps["restored"] = Both(h, "e1-restored");
-        steps["readback"] = Targets.Readback(a.S);
+        steps["readback"] = Targets.ReadbackSummary(a.S, probe);
         return steps;
     }
 
@@ -61,7 +61,7 @@ internal static class Experiments
             hotkeyRegistered = a.Stop.HotkeyRegistered,
             hookInstalled = a.Stop.HookInstalled,
             keysHeldAfter = KeysHeld(),
-            readback = Targets.Readback(a.S),
+            readback = Targets.ReadbackSummary(a.S, text),
         };
     }
 

@@ -12,6 +12,7 @@ internal sealed class StopWatcher : IDisposable
     const int HotkeyId = 0x5301;
     const uint VK_BACK = StopChord.VkBack;
     readonly StopChord _chord = new();
+    readonly IntPtr _target;
 
     readonly Thread _thread;
     readonly ManualResetEventSlim _ready = new();
@@ -28,8 +29,9 @@ internal sealed class StopWatcher : IDisposable
     public double StopAtMs;
     public readonly List<object> Events = [];
 
-    public StopWatcher(DateTime deadlineUtc)
+    public StopWatcher(DateTime deadlineUtc, IntPtr target)
     {
+        _target = target;
         _thread = new Thread(Loop) { IsBackground = true, Name = "stop-watcher" };
         _thread.Start();
         _ready.Wait();
@@ -65,13 +67,20 @@ internal sealed class StopWatcher : IDisposable
             {
                 Trip("LowLevelHook", (k.flags & Native.LLKHF_INJECTED) != 0);
                 // The guest already saw the modifier downs; release them so none stays stuck remotely.
-                Task.Run(() => Input.ReleaseStopModifiers());
+                ReleaseIfTarget(Native.GetForegroundWindow(), _target, Native.GetForegroundWindow, a => Task.Run(a), Input.ReleaseStopModifiers);
             }
             if (d.Swallow) return 1;
         }
         return Native.CallNextHookEx(_hook, code, w, l);
     }
 
+
+    /// <summary>Releases are injected only when the target was foreground at the chord AND still is immediately before injecting.</summary>
+    public static void ReleaseIfTarget(IntPtr foreground, IntPtr target, Func<IntPtr> current, Action<Action> queue, Action release)
+    {
+        if (target == IntPtr.Zero || foreground != target) return;
+        queue(() => { if (current() == target) release(); });
+    }
     static bool Held(int vk) => (Native.GetAsyncKeyState(vk) & 0x8000) != 0;
 
     void Trip(string source, bool? injected)
