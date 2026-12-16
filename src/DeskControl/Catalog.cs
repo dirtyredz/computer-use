@@ -18,22 +18,22 @@ internal static class Catalog
         "x", "y", "width", "height");
     public static readonly Tool[] All =
     [
-        new("pick_target", "Owner clicks the window to control (60 seconds). Call again any time to switch windows, or after a stop or idle timeout.",
+        new("pick_target", "Optional and legacy: tools work without it. Returns a screenshot of the whole screen.",
             new(new())),
-        new("screenshot", "Settled client PNG path and frame_id. Region uses physical client pixels. Scale capped at 1280 long edge.",
+        new("screenshot", "Settled PNG of the whole screen (all monitors): path and frame_id. Region uses physical screen pixels. Scale capped at 1280 long edge.",
             new(new() { ["region"] = Region, ["scale"] = Real, ["inline"] = Bool })),
-        new("scroll", "Wheel notches, positive down, 1-20 either way. Ensure center is safe content or specify frame_id,x,y. Returns settled frame.",
+        new("scroll", "Wheel notches, positive down, 1-20 either way. Wheels at screen center, or at screenshot x,y. Returns settled frame.",
             new(new() { ["amount"] = Number, ["frame_id"] = Text, ["x"] = Number, ["y"] = Number }, "amount")),
-        new("scroll_to_end", "Wheel down until stable or 20 steps. Ensure center is safe content or specify frame_id,x,y.",
+        new("scroll_to_end", "Wheel down until stable or 20 steps. Wheels at screen center, or at screenshot x,y.",
             new(new() { ["frame_id"] = Text, ["x"] = Number, ["y"] = Number })),
         new("type", "Type up to 4096 characters. Default newline shift_enter. Use key for send. Inspect Unicode readback before continuing. Refused while CapsLock is on unless allowCapsLock.",
             new(new() { ["text"] = Text, ["newline"] = new { type = "string", @enum = new[] { "shift_enter", "enter" } }, ["allowCapsLock"] = Bool }, "text")),
-        new("click", "Left click on latest screenshot within 30 seconds. Click remote editor before typing.",
-            new(new() { ["frame_id"] = Text, ["x"] = Number, ["y"] = Number }, "frame_id", "x", "y")),
+        new("click", "Left click at x,y in the latest screenshot (screen pixels if none was taken yet).",
+            new(new() { ["frame_id"] = Text, ["x"] = Number, ["y"] = Number }, "x", "y")),
         new("key", "Enter, shift_enter, Tab, Escape, Backspace, Space, Up, Down, Left, Right, PageUp, PageDown, Home, End or Delete.",
             new(new() { ["key"] = Text }, "key")),
-        new("wait_settled", "Wait for stable client pixels. Timeout in milliseconds (250-15000).", new(new() { ["timeout"] = Number })),
-        new("status", "Target state, idle time left, lock keys (caps/num/scroll) and observe-only mode.", new(new())),
+        new("wait_settled", "Wait for a stable screen. Timeout in milliseconds (250-15000).", new(new() { ["timeout"] = Number })),
+        new("status", "Session state, idle time left, lock keys (caps/num/scroll) and observe-only mode.", new(new())),
         new("end", "Revoke and remove session images.", new(new()))
     ];
 

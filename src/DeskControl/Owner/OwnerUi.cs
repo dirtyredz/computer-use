@@ -1,8 +1,8 @@
 namespace DeskControl.Owner;
 
 /// <summary>
-/// The owner-facing UI thread: stop-chord watcher, pointer glow and the pick banner. Holds the current target; a new
-/// pick replaces it at any time. Frames are purged whenever a target stops.
+/// The owner-facing UI thread: stop-chord watcher, pointer glow and mouse takeover watcher. Holds the current
+/// session; the first tool call after a stop or idle timeout starts a new one. Frames are purged whenever a session stops.
 /// </summary>
 internal sealed class OwnerUi : IDisposable
 {
@@ -13,22 +13,20 @@ internal sealed class OwnerUi : IDisposable
     MouseWatcher? mouse;
     public MouseTakeover Takeover { get; }
     Glow? glow;
-    TargetPin? pin;
-    readonly PickGate picks = new();
-    readonly List<Picker> open = [];
-    public TargetPin? Pin => Volatile.Read(ref pin);
+    Session? session;
+    public Session? Current => Volatile.Read(ref session);
     public long ClickTime;
     public bool Alive => thread.IsAlive;
 
     public OwnerUi(Action purge)
     {
         this.purge = purge;
-        Takeover = new(() => Environment.TickCount64, () => Pin?.Lease.Stop("owner took over"));
+        Takeover = new(() => Environment.TickCount64, () => Current?.Lease.Stop("owner took over"));
         thread = new(() =>
         {
             try
             {
-                stop = new StopWatcher(() => { CancelPick(); Pin?.StopByChord(Native.GetForegroundWindow()); });
+                stop = new StopWatcher(() => Current?.StopByChord());
                 glow = new Glow(this);
                 mouse = new MouseWatcher(Takeover);
                 ready.Set();
@@ -37,7 +35,7 @@ internal sealed class OwnerUi : IDisposable
             catch { }
             finally
             {
-                Pin?.Lease.Stop();
+                Current?.Lease.Stop();
                 mouse?.Dispose();
                 glow?.Dispose();
                 stop?.Dispose();
@@ -50,58 +48,24 @@ internal sealed class OwnerUi : IDisposable
         if (glow == null || mouse == null) throw new Refusal("indicator or stop key unavailable");
     }
 
-    /// <summary>Shows the pick banner and blocks until the owner clicks a window, cancels, or 60 seconds pass.</summary>
-    public TargetPin Pick(Func<Lease> lease, CancellationToken token)
+    /// <summary>The live session, or a new one when there is none or the last one ended. No owner step is needed.</summary>
+    public Session Begin(Func<Lease> lease)
     {
-        var choice = new TaskCompletionSource<Window?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        Picker? prompt = null;
-        var ticket = picks.Begin();
-        glow!.Invoke(() =>
-        {
-            var p = prompt = new Picker(choice);
-            open.Add(p);
-            p.FormClosed += (_, _) => open.Remove(p);
-            p.Show();
-        });
-        try
-        {
-            if (!choice.Task.Wait(TimeSpan.FromSeconds(60), token) || choice.Task.Result is not Window win)
-                throw new Refusal("no window picked");
-            TargetPin? next = null;
-            if (!picks.TryPublish(ticket, () =>
-            {
-                Takeover.Reset();
-                Pin?.Lease.Stop("retargeted");
-                next = new TargetPin(win, lease()) { GlowHandle = glow.Handle, StopHandle = glow.StopHandle };
-                Volatile.Write(ref pin, next);
-            })) throw new Refusal("stopped");
-            stop!.Reinstall();
-            return next!;
-        }
-        finally { glow.BeginInvoke(() => prompt?.Close()); }
+        if (Current is { Lease.Reason: null } live) return live;
+        Takeover.Reset();
+        var next = new Session(lease()) { GlowHandle = glow!.Handle, StopHandle = glow.StopHandle };
+        Volatile.Write(ref session, next);
+        stop!.Reinstall();
+        return next;
     }
 
-    /// <summary>Stop pressed (UI thread): no pending pick may publish afterwards, and open banners close.</summary>
-    void CancelPick()
-    {
-        picks.Cancel();
-        foreach (var p in open.ToArray()) p.Close();
-    }
-
-    public void StopPressed()
-    {
-        CancelPick();
-        Pin?.Lease.Stop();
-    }
-
-    /// <summary>Called by the glow when the target regains focus: an RDP client may have hooked the keyboard after us.</summary>
-    public void TargetFocused() => stop?.Reinstall();
+    public void StopPressed() => Current?.Lease.Stop();
 
     public void Stopped() => purge();
 
     public void Dispose()
     {
-        Pin?.Lease.Stop();
+        Current?.Lease.Stop();
         if (glow is { IsHandleCreated: true }) glow.BeginInvoke(Application.ExitThread);
         thread.Join();
     }

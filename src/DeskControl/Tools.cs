@@ -8,12 +8,8 @@ internal sealed class Tools(FrameStore store, TimeSpan idle, bool observeOnly, C
 {
     static readonly HashSet<string> InputTools = ["type", "click", "key", "scroll", "scroll_to_end"];
     OwnerUi? ui;
-    TargetPin? Pin => ui?.Pin;
-    TargetPin? seen;
+    Session? Current => ui?.Current;
     Frame? latest;
-    byte[]? lastPixels;
-    bool clicked;
-    int focusGeneration;
     volatile bool ended;
     volatile bool cleanupFailed;
 
@@ -43,19 +39,23 @@ internal sealed class Tools(FrameStore store, TimeSpan idle, bool observeOnly, C
         return new { content, isError = error != null };
     }
 
+    /// <summary>Screenshot pixel to physical virtual-desktop point; before any screenshot, coordinates are virtual-screen pixels.</summary>
+    internal static Point MapPoint(Frame? frame, Rectangle screen, int x, int y) =>
+        frame?.Map(x, y) ?? new(screen.X + x, screen.Y + y);
+
     public object Call(string name, JsonElement args)
     {
         var started = Environment.TickCount64;
         var tool = Catalog.All.FirstOrDefault(t => t.name == name);
         var fields = new Dictionary<string, object?>();
-        string? image = null, error = null, text = null;
+        string? image = null, error = null, text = null, code = null;
         string state = "ok";
         int? x = null, y = null, amount = null;
         try
         {
-            if (tool == null || !Catalog.Valid(tool.inputSchema, args)) throw new Refusal("invalid tool or arguments");
+            if (tool == null || !Catalog.Valid(tool.inputSchema, args)) throw new Refusal("invalid tool or arguments") { Code = "args" };
             if (observeOnly && InputTools.Contains(name))
-                throw new Refusal("observe-only mode: input tools are disabled (restart without --observe-only)", Pin == null ? "lost" : "ok");
+                throw new Refusal("observe-only mode: input tools are disabled (restart without --observe-only)", Current == null ? "lost" : "ok") { Code = "observe-only" };
             if (name == "end")
             {
                 Dispose();
@@ -65,24 +65,13 @@ internal sealed class Tools(FrameStore store, TimeSpan idle, bool observeOnly, C
             else
             {
                 cancellation.ThrowIfCancellationRequested();
-                if (name == "pick_target" && !ended)
-                {
-                    ui ??= new OwnerUi(() => Cleanup(store.Purge));
-                    ui.Pick(() => new Lease(() => Environment.TickCount64, (long)idle.TotalMilliseconds), cancellation);
-                }
-                if (ui is { Alive: false }) throw new Refusal("owner UI stopped, no input until restart", "lost");
-                if (Pin is not { } pin || ended) throw new Refusal("no target: call pick_target, then click the window");
-                using var registration = cancellation.Register(() => pin.Lease.Stop());
-                pin.Lease.Require();
-                pin.Lease.Touch();
-                if (seen != pin)
-                {
-                    seen = pin;
-                    clicked = false;
-                    latest = null;
-                    lastPixels = null;
-                    focusGeneration = pin.FocusGeneration;
-                }
+                if (ended) throw new Refusal("session ended") { Code = "ended" };
+                ui ??= new OwnerUi(() => Cleanup(store.Purge));
+                if (!ui.Alive) throw new Refusal("owner UI stopped, no input until restart", "lost") { Code = "ui:dead" };
+                var session = ui.Begin(() => new Lease(() => Environment.TickCount64, (long)idle.TotalMilliseconds));
+                using var registration = cancellation.Register(() => session.Lease.Stop());
+                session.Lease.Require();
+                session.Lease.Touch();
                 int? Int(string k) => args.TryGetProperty(k, out var v) ? v.GetInt32() : null;
                 string? Str(string k) => args.TryGetProperty(k, out var v) ? v.GetString() : null;
                 text = Str("text");
@@ -90,92 +79,71 @@ internal sealed class Tools(FrameStore store, TimeSpan idle, bool observeOnly, C
                 x = Int("x");
                 y = Int("y");
                 int timeout = Int("timeout") ?? 4000;
-                if (timeout is < 250 or > 15000) throw new Refusal("invalid timeout");
-                using var before = Sample.Settled(pin, timeout);
-                if (focusGeneration != pin.FocusGeneration)
-                {
-                    clicked = false;
-                    latest = null;
-                    lastPixels = null;
-                    focusGeneration = pin.FocusGeneration;
-                }
-                var geo = before.Geometry;
-                var layout = pin.Layout;
+                if (timeout is < 250 or > 15000) throw new Refusal("invalid timeout") { Code = "args" };
+                var screen = ScreenCapture.Bounds;
+
                 void Gate(Native.POINT? at)
                 {
-                    ui!.Takeover.ThrowIfPending();
-                    if (focusGeneration != pin.FocusGeneration) throw new Refusal("focus changed", "covered");
-                    pin.BeforeBatch(geo, layout, at);
+                    ui.Takeover.ThrowIfPending();
+                    session.Lease.Require();
                     ui.Takeover.Begin();
                 }
                 void Publish(Sample shot)
                 {
                     Rectangle? crop = args.TryGetProperty("region", out var r) ? new Rectangle(r.GetProperty("x").GetInt32(),
                         r.GetProperty("y").GetInt32(), r.GetProperty("width").GetInt32(), r.GetProperty("height").GetInt32()) : null;
-                    var frame = Frame.Create(shot.Geometry, crop, args.TryGetProperty("scale", out var s) ? s.GetDouble() : 1);
+                    var frame = Frame.Create(screen, crop, args.TryGetProperty("scale", out var s) ? s.GetDouble() : 1);
                     var png = frame.Encode(shot.Image);
-                    pin.Check(geo);
                     fields["path"] = store.Save(png);
                     fields["frame_id"] = frame.Id;
                     fields["width"] = frame.Size.Width;
                     fields["height"] = frame.Size.Height;
-                    fields["client_width"] = geo.Client.Width;
-                    fields["client_height"] = geo.Client.Height;
+                    fields["screen_width"] = screen.Width;
+                    fields["screen_height"] = screen.Height;
                     if (args.TryGetProperty("inline", out var inline) && inline.GetBoolean()) image = Convert.ToBase64String(png);
                     latest = frame;
-                    lastPixels = shot.Pixels;
                 }
-
-                Point PointForInput()
-                {
-                    if (x == null && y == null && Str("frame_id") == null && name != "click")
-                        return new(geo.Client.X + geo.Client.Width / 2, geo.Client.Y + geo.Client.Height / 2);
-                    if (latest == null || lastPixels == null || !ScreenGuard.Stable(lastPixels, before.Pixels) ||
-                        x == null || y == null || Str("frame_id") is not string id) throw new Refusal("fresh frame and point required");
-                    return latest.Map(id, geo, x.Value, y.Value);
-                }
-
-                void LogInput(string action)
-                {
-                    latest = null;
-                    lastPixels = null;
-                    store.Record(action, Environment.TickCount64 - started, "attempt", text, x, y, amount, pin.Lease.Age);
-                }
+                Point PointForInput() => x == null || y == null
+                    ? new(screen.X + screen.Width / 2, screen.Y + screen.Height / 2)
+                    : MapPoint(latest, screen, x.Value, y.Value);
+                void LogInput(string action) =>
+                    store.Record(action, Environment.TickCount64 - started, "attempt", text, x, y, amount, session.Lease.Age);
+                var layout = Native.GetKeyboardLayout(Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out _));
 
                 switch (name)
                 {
-                    case "screenshot": Publish(before); break;
-                    case "wait_settled": fields["settled"] = true; break;
-                    case "status": case "pick_target":
+                    case "screenshot": case "pick_target":
+                        using (var shot = Sample.Settled(timeout)) Publish(shot);
+                        break;
+                    case "wait_settled":
+                        using (Sample.Settled(timeout)) fields["settled"] = true;
+                        break;
+                    case "status":
                         var locks = LockKeys.Read();
-                        fields["process"] = pin.ProcessName;
                         fields["observe_only"] = observeOnly;
                         fields["caps_lock"] = locks.Caps;
                         fields["num_lock"] = locks.Num;
                         fields["scroll_lock"] = locks.Scroll;
-                        fields["settled"] = true;
                         break;
                     case "click":
                         var point = PointForInput();
                         LogInput(name);
                         Input.Pointer(Gate, point.X, point.Y);
-                        Interlocked.Exchange(ref ui!.ClickTime, Environment.TickCount64);
-                        clicked = true;
+                        Interlocked.Exchange(ref ui.ClickTime, Environment.TickCount64);
                         break;
                     case "scroll": case "scroll_to_end":
                         var park = PointForInput();
                         amount ??= 5;
-                        if (amount == 0 || amount is < -20 or > 20) throw new Refusal("invalid amount");
-                        var previous = before.Pixels;
+                        if (amount == 0 || amount is < -20 or > 20) throw new Refusal("invalid amount") { Code = "args" };
+                        byte[]? previous = null;
                         int limit = name == "scroll" ? 1 : 20;
                         for (int step = 1; step <= limit; step++)
                         {
-                            x = park.X; y = park.Y;
                             LogInput("wheel");
                             Input.Pointer(Gate, park.X, park.Y, amount.Value);
                             Thread.Sleep(260);
-                            using var after = Sample.Settled(pin, expected: geo);
-                            var unchanged = ScreenGuard.Stable(previous, after.Pixels);
+                            using var after = Sample.Settled();
+                            var unchanged = previous != null && ScreenGuard.Stable(previous, after.Pixels);
                             previous = after.Pixels;
                             if (unchanged || step == limit)
                             {
@@ -186,59 +154,35 @@ internal sealed class Tools(FrameStore store, TimeSpan idle, bool observeOnly, C
                             }
                         }
                         break;
-                    case "type": case "key":
-                        if (pin.Remote && !clicked) throw new Refusal("click remote target first", "ok");
-                        if (name == "key")
-                        {
-                            var key = Typing.Named(Str("key")!);
-                            LogInput(name);
-                            Input.SendBatch(Gate, key);
-                            break;
-                        }
+                    case "key":
+                        LogInput(name);
+                        Input.SendBatch(Gate, Typing.Named(Str("key")!));
+                        break;
+                    case "type":
                         LockKeys.RequireCapsOff(args.TryGetProperty("allowCapsLock", out var caps) && caps.GetBoolean());
                         var plan = Typing.Plan(text!, Str("newline") ?? "shift_enter", layout);
-                        var previousText = !plan.Unicode || pin.Remote ? before.Readback :
-                            ScreenGuard.Read(before.Pixels, before.Image.Size);
                         LogInput(name);
                         plan.Send(Gate);
-                        if (plan.Unicode)
-                        {
-                            Thread.Sleep(260);
-                            using var check = Sample.Settled(pin, readText: true, expected: geo);
-                            Publish(check);
-                            var verified = ScreenGuard.NewText(previousText, check.Readback, text!) &&
-                                !ScreenGuard.Stable(before.Pixels, check.Pixels);
-                            fields["unicode_verified"] = verified;
-                            if (!verified) error = "Unicode unconfirmed. Inspect frame before continuing. Do not retry blindly.";
-                        }
                         break;
                 }
-                ui!.Takeover.ThrowIfPending();
-                pin.Check(geo);
+                ui.Takeover.ThrowIfPending();
             }
         }
         catch (Refusal e)
         {
             error = e.Note == null ? e.Message : e.Message + "; " + e.Note;
             state = e.State;
-            if (state is "locked" or "disconnected" || e.Message == "short delivery" ||
-                e.Message is "target changed" or "cannot verify target" or "missing window")
-                Pin?.Lease.Stop(state);
+            code = e.Code;
+            if (state is "locked" or "disconnected" || e.Message == "short delivery") Current?.Lease.Stop(state);
         }
-        catch { error = "operation failed"; state = "lost"; Pin?.Lease.Stop(); }
-        if (state != "ok")
-        {
-            clicked = false;
-            latest = null;
-            lastPixels = null;
-            fields.Clear();
-            if (name == "end") fields["ended"] = true;
-        }
+        catch { error = "operation failed"; state = "lost"; Current?.Lease.Stop(); }
+        if (state != "ok") fields.Clear();
+        if (name == "end" && state != "ok") fields["ended"] = true;
         fields["interference_count"] = ui?.Takeover.Count ?? 0;
-        try { store.Record(tool?.name ?? "unknown", Environment.TickCount64 - started, state, text, x, y, amount, Pin?.Lease.Age); }
-        catch { Pin?.Lease.Stop(); return Result("lost", "log unavailable"); }
+        try { store.Record(tool?.name ?? "unknown", Environment.TickCount64 - started, state, text, x, y, amount, Current?.Lease.Age, code); }
+        catch { Current?.Lease.Stop(); return Result("lost", "log unavailable"); }
         if (cleanupFailed) return Result("lost", "frame cleanup failed");
-        if (state == "ok" && Pin?.Lease.Reason is string reason) return Result("lost", reason, Pin.Lease);
-        return Result(state, error, Pin?.Lease, fields, image);
+        if (state == "ok" && Current?.Lease.Reason is string reason) return Result("lost", reason, Current.Lease);
+        return Result(state, error, Current?.Lease, fields, image);
     }
 }

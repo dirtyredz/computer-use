@@ -2,7 +2,7 @@
 
 ## Desk Control S1
 
-Any window the owner points at. `pick_target` shows a banner; the owner's next physical click on a window picks it (injected clicks are ignored, 60 s limit). Call it again at any time to switch windows, or after a stop or idle timeout. Control ends after 30 idle minutes (`--idle-minutes N`, 1-1440); every action resets the timer. No per-action confirms. Every tool returns `target_state` and `idle_remaining_s`.
+The whole screen (all monitors). No window is picked: the first tool call starts control and any call after a stop starts a new session. Control ends after 30 idle minutes (`--idle-minutes N`, 1-1440); every action resets the timer. No per-action confirms. Every tool returns `target_state` and `idle_remaining_s`.
 
 - `--observe-only` refuses every input tool (`type`, `click`, `key`, `scroll`, `scroll_to_end`); picking, screenshots, waits and status still work. Optional; not the first-run default.
 - Stop by mouse takeover: a real (non-injected) click, wheel or 12+ px move during an agent action window abandons that action ("owner interference"); a second within 10 s ends control. `interference_count` in every result. The on-screen Stop button stays; Ctrl+Alt+Shift+Scroll Lock is a silent fallback. Constants live in `Owner/MouseTakeover.cs`.
@@ -11,4 +11,4 @@ Any window the owner points at. `pick_target` shows a banner; the owner's next p
 - `scroll(amount)` uses signed wheel notches, positive down. `scroll_to_end` stops on unchanged pixels or after 20 steps. Both return a settled frame. Default parking is the client center. Pass frame_id, x and y together to select safe content.
 - `type(text,newline)` accepts up to 4096 UTF-16 units and defaults to `shift_enter`. Use `enter` only where it inserts a line. Use a separate `key` call for Enter/send. Review the returned frame for Unicode. Refused while CapsLock is on (an RDP guest follows host lock keys and would type inverted case) unless `allowCapsLock:true`.
 - `wait_settled(timeout)` accepts 250–15000 ms. `status` probes the target and reports `caps_lock`, `num_lock`, `scroll_lock` and `observe_only`. `end` revokes control and removes frames.
-- Stop: **Ctrl+Alt+Shift+Scroll Lock** or the orange Stop button. Stopping hides the glow and deletes the session's frames; `pick_target` resumes.
+- Stop: grab the mouse twice or click the orange Stop button (a silent chord fallback remains). Stopping hides the glow and deletes the session frames; the next tool call resumes.

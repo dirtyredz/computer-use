@@ -5,7 +5,7 @@ namespace DeskControl.Owner;
 /// <summary>
 /// Watches the stop chord with a low-level keyboard hook on its own message-loop thread. Low-level hooks run
 /// most-recently-installed first and RDP clients install their own, so Reinstall puts ours back on top (called
-/// after a pick and whenever the target gains focus). RegisterHotKey is a best-effort extra only: it never fired
+/// when a session starts). RegisterHotKey is a best-effort extra only: it never fired
 /// on a physical press in S0.
 /// </summary>
 internal sealed class StopWatcher : IDisposable

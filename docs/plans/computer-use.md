@@ -294,3 +294,13 @@ Standalone .NET 8 stdio MCP `desk-control`, no CD integration code. Tools: `scre
 Update 2026-12-16 (takeover-fix): a real click/wheel press, or 3 real moves (each >= 1 px) within 250 ms, is a takeover (replaces the 12 px rule); the action window stays open through its tail so a second strike inside the same tail ends control; the strike counter resets only when a physically picked replacement pin publishes, never when a pick opens or is cancelled; Tools refuse input once the owner UI thread has died.
 
 Update 2026-12-16 (typing-safety): freefall ideas 2, 4, 5, 6 landed. Every injected event carries dwExtraInfo tag; only injected AND tagged events are ours, untagged injected input counts as the owner's. Typing sends one character per SendInput batch with 15 ms pacing and re-runs the full gate (takeover pending, focus, lease, modifiers) before each; a refusal reports how many characters were typed. Input (type/key/click/scroll) is refused with state covered while the owner physically holds Shift/Ctrl/Alt/Win.
+
+## Ruling 8 (2026-12-16): whole-screen control, no pin
+
+Owner, verbatim: "the computer use should be as simple as taking control of my mouse and keyboard and viewing my screen there shouldent be sill checks like full screen issues".
+
+Supersedes the pinned-window model (owner asks above that assume a picked window, window-identity, focus, geometry and per-window capture rules). Current model:
+- Screenshots are the whole virtual screen (all monitors, physical pixels, `CopyFromScreen`), saved only under `<project>/.tmp/desk/`. Clicks and scrolls use screenshot pixels mapped to physical virtual-desktop pixels; with no screenshot yet, coordinates are virtual-screen pixels.
+- No pin, picker or banner. `pick_target` is an optional legacy call that returns a screenshot. The first tool call starts a session; after a stop, takeover end or idle timeout the next tool call starts a new one.
+- No geometry, DPI, monitor-count, fullscreen, focus, covered or window-identity refusals, and no OCR lock/disconnect detection.
+- Kept: mouse-grab-twice takeover stop, Stop button, pointer glow, 30-minute idle end, owner-modifier refusal, per-character typing gate (takeover, lease, modifiers) with 15 ms pacing, `dwExtraInfo` tag, CapsLock refusal, redacted log with a `reason` code for refusals.

@@ -18,8 +18,8 @@ internal sealed class Glow : PassiveForm
     long motion;
     float angle;
     int seconds = -1;
-    bool animating, focused, stopped;
-    TargetPin? current;
+    bool animating, stopped;
+    Session? current;
     public nint StopHandle { get; }
 
     public Glow(OwnerUi ui)
@@ -72,11 +72,11 @@ internal sealed class Glow : PassiveForm
 
     void RefreshGlow()
     {
-        var pin = ui.Pin;
+        var pin = ui.Current;
         if (pin != current)
         {
             current = pin;
-            focused = stopped = false;
+            stopped = false;
             seconds = -1;
         }
         if (pin == null) return;
@@ -91,10 +91,7 @@ internal sealed class Glow : PassiveForm
         }
         try
         {
-            pin.MonitorWindow();
-            bool foreground = Native.GetForegroundWindow() == pin.Handle;
-            if (foreground && !focused) ui.TargetFocused();
-            focused = foreground;
+            Session.Desktop();
             if (!Visible) { Show(); stopButton.Show(this); }
             if (!Native.GetCursorPos(out var p)) throw new Refusal("no cursor");
             var pos = new Point(p.X, p.Y);

@@ -95,13 +95,13 @@ internal sealed class FrameStore : IDisposable
     }
 
     public void Record(string action, long ms, string state, string? text = null, int? x = null, int? y = null,
-        int? amount = null, long? sinceApproval = null)
+        int? amount = null, long? sinceApproval = null, string? reason = null)
     {
         Verify();
         Check(log);
         var line = JsonSerializer.Serialize(new
         {
-            utc = DateTime.UtcNow, action, ms, state, x, y, amount, approval_ms = sinceApproval,
+            utc = DateTime.UtcNow, action, ms, state, x, y, amount, approval_ms = sinceApproval, reason,
             length = text?.Length,
             sha256 = text == null ? null : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..8]
         });

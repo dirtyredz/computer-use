@@ -2,7 +2,7 @@
 
 ## S1 validator notes
 
-- Keep the target windowed, foreground, unobstructed and fully on one monitor. The server refuses multiple monitors. Click the remote editor from a fresh frame before typing and again after reconnect or focus loss.
+- Ruling 8: the server captures and drives the whole screen; there are no window, monitor or geometry checks. Check screenshots yourself before clicking, especially over remote sessions.
 - Remote lock, MFA and disconnect recognition uses window state, dialog ownership and English OCR signals. Unfamiliar prompts, localization and transitions between probes can escape detection. Stop immediately if a prompt appears. OCR can also reject ordinary content. A stable frame or text match alone cannot prove successful delivery.
 - Check the wheel location visually before scrolling. The server cannot identify guest controls from HWND hit tests. If the center contains a field, slider or dropdown, specify a safe content point.
 - End, stop and expiry delete session files. Inline responses and files imported by clients can persist in client history. Use synthetic data until the separate Windows App and isolation checks pass.

@@ -85,6 +85,6 @@ internal sealed class MouseTakeover(Func<long> now, Action endControl)
             if (!pending) return;
             pending = false;
         }
-        throw new Refusal("owner interference, no further input until you retry or pick_target again", "covered");
+        throw new Refusal("owner interference, retry to continue", "covered");
     }
 }
