@@ -33,7 +33,7 @@ internal static class Catalog
         new("key", "A key or chord: Enter, shift_enter, Tab, Escape, Backspace, Space, Up, Down, Left, Right, PageUp, PageDown, Home, End, Delete, F1-F12, a-z, 0-9, single punctuation keys that need no Shift such as / ` - = [ ] ; ' , . \\ (current layout; send ? as shift+/), or modifier chords like ctrl+s, ctrl+shift+s, shift+/, alt+Tab (ctrl, alt, shift only).",
             new(new() { ["key"] = Text }, "key")),
         new("wait_settled", "Wait for a stable screen. Timeout in milliseconds (250-15000).", new(new() { ["timeout"] = Number })),
-        new("status", "Session state, idle seconds left before auto-release, lock keys (caps/num/scroll) and observe-only mode.", new(new())),
+        new("status", "Session state, idle seconds left before auto-release, lock keys (caps/num/scroll), observe-only mode and capture_exclusion (false: the orange glow and the Stop pill can appear in screenshots; never click the pill).", new(new())),
         new("release", "Call this when you finish a run or no longer need the desktop: hides the Agent active pill, releases control and removes session images. Control also releases itself after 60 seconds without a tool call; the next call starts a fresh session.", new(new())),
         new("end", "Same as release: revoke control and remove session images. Prefer release.", new(new()))
     ];

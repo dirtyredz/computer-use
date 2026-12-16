@@ -17,14 +17,17 @@ internal sealed class Glow : LayeredForm
     Session? current;
     public nint StopHandle { get; }
 
-    public Glow(OwnerUi ui)
+    /// <summary>False when the OS refused to hide the glow and pill from screen capture (headless sessions).</summary>
+    public bool CaptureExcluded { get; }
+
+    public Glow(OwnerUi ui, Func<nint, bool> exclude)
     {
         this.ui = ui;
         Bounds = new(-500, -500, 160, 160);
-        if (!SetWindowDisplayAffinity(Handle, 0x11)) throw new Refusal("capture exclusion failed");
+        bool glowHidden = exclude(Handle);
         stopButton = new StopPill(ui.StopPressed);
         StopHandle = stopButton.Handle;
-        if (!SetWindowDisplayAffinity(StopHandle, 0x11)) throw new Refusal("capture exclusion failed");
+        CaptureExcluded = glowHidden & exclude(StopHandle);
         Input.ClickThrough = () => stopButton.SetClickThrough(true);
         timer.Tick += (_, _) => RefreshGlow();
         timer.Start();
@@ -119,6 +122,9 @@ internal sealed class Glow : LayeredForm
         catch (Refusal e) { pin.Lease.Stop(e.State); }
         catch { pin.Lease.Stop("indicator failed"); }
     }
+
+    /// <summary>WDA_EXCLUDEFROMCAPTURE. WDA_MONITOR is deliberately not a fallback: it blacks the window out in captures.</summary>
+    internal static bool ExcludeFromCapture(nint h) => SetWindowDisplayAffinity(h, 0x11);
 
     [DllImport("user32.dll")] static extern bool SetWindowDisplayAffinity(nint h, uint affinity);
 }

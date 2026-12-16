@@ -23,7 +23,9 @@ internal sealed class OwnerUi : IDisposable
     public nint PillHandle => glow?.StopHandle ?? 0;
     public bool Alive => thread.IsAlive;
 
-    public OwnerUi(Action purge, string? logDir = null)
+    public bool CaptureExcluded => glow?.CaptureExcluded ?? false;
+
+    public OwnerUi(Action purge, string? logDir = null, Func<nint, bool>? exclude = null)
     {
         this.purge = purge;
         this.logDir = logDir;
@@ -33,12 +35,13 @@ internal sealed class OwnerUi : IDisposable
             try
             {
                 stop = Component("stop watcher", () => new StopWatcher(() => Current?.StopByChord()));
-                glow = Component("glow", () => new Glow(this));
+                glow = Component("glow", () => new Glow(this, exclude ?? Glow.ExcludeFromCapture));
+                if (!glow.CaptureExcluded) Report("capture exclusion unavailable: glow and Stop pill may appear in screenshots (capture_exclusion=false)");
                 mouse = Component("mouse watcher", () => new MouseWatcher(Takeover));
                 ready.Set();
                 Application.Run(new ApplicationContext());
             }
-            catch (Exception e) { failure = e.Message; Report(e); }
+            catch (Exception e) { failure = e.Message; Report($"owner UI startup failed: {e}"); }
             finally
             {
                 Current?.Lease.Stop();
@@ -65,9 +68,9 @@ internal sealed class OwnerUi : IDisposable
         }
     }
 
-    void Report(Exception e)
+    void Report(string message)
     {
-        var line = $"{DateTime.Now:O} owner UI startup failed: {e}";
+        var line = $"{DateTime.Now:O} {message}";
         Console.Error.WriteLine(line);
         try
         {
