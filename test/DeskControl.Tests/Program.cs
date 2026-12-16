@@ -90,10 +90,12 @@ Check(stopClicks == 2, "a normal owner click still stops once");
     var realInjector = Input.Injector;
     Input.Clock = () => pillClock;
     bool duringBatch = false;
+    bool duringHold = false;
+    Input.Sleep = _ => duringHold = Input.Injecting;
     Input.Injector = b => { duringBatch = Input.Injecting; return (uint)b.Length; };
     Check(!Input.Injecting && StopPill.NcHit(Input.Injecting) == 1, "pill is hit-testable before any agent input");
     Input.Pointer(_ => { }, 10, 10);
-    Check(duringBatch && StopPill.NcHit(true) == -1, "pill is click-through during an agent batch");
+    Check(duringBatch && duringHold && StopPill.NcHit(true) == -1, "pill is click-through during an agent batch and the click hold");
     pillClock += Input.PassthroughTailMs - 1;
     Check(Input.Injecting && StopPill.NcHit(Input.Injecting) == -1, "pill stays click-through within the tail");
     pillClock += 1;
@@ -175,9 +177,19 @@ Refuses(() => Input.SendBatch(_ => { }, Typing.Named("shift_enter")), "short cho
 Check(calls.Count == 2 && calls[1].Length == 1 && calls[1][0].u.ki.wScan == 42 &&
     (calls[1][0].u.ki.dwFlags & Native.KEYEVENTF_KEYUP) != 0, "release held Shift only");
 calls.Clear();
+Input.Sleep = _ => { };
+Input.Injector = batch => { calls.Add(batch); return calls.Count == 2 ? 0u : (uint)batch.Length; };
 Refuses(() => Input.Pointer(_ => { }, 1, 1), "short click");
-Check(calls.Count == 2 && (calls[1][0].u.mi.dwFlags & Native.MOUSEEVENTF_LEFTUP) != 0, "release button");
+Check(calls.Count == 3 && (calls[2][0].u.mi.dwFlags & Native.MOUSEEVENTF_LEFTUP) != 0, "release button");
 calls.Clear();
+{
+    var order = new List<string>();
+    Input.Sleep = ms => order.Add("sleep" + ms);
+    Input.Injector = batch => { order.Add((batch.Last().u.mi.dwFlags & Native.MOUSEEVENTF_LEFTDOWN) != 0 ? "down" : "up"); return (uint)batch.Length; };
+    Input.Pointer(_ => { }, 2, 2);
+    Check(Input.ClickHoldMs >= 66 && order.SequenceEqual(["down", "sleep" + Input.ClickHoldMs, "up"]), "click holds the button between down and up");
+    Input.Sleep = _ => { };
+}
 Input.Injector = batch => { calls.Add(batch); return 1; };
 Input.ReleaseStopModifiers();
 Check(calls.Select(c => c.Length).SequenceEqual([3, 2, 1]) &&
