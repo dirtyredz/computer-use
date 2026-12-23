@@ -1,5 +1,6 @@
 ﻿using System.Runtime.InteropServices;
 using System.Text;
+using Microsoft.Win32.SafeHandles;
 
 namespace DeskControl;
 
@@ -40,13 +41,22 @@ internal static partial class Native
     public const uint WM_HOTKEY = 0x312, WM_QUIT = 0x12;
     public const int WH_KEYBOARD_LL = 13, WH_MOUSE_LL = 14;
     public const uint LLMHF_INJECTED = 1, WM_LBUTTONDOWN = 0x201;
-    public const uint GA_ROOT = 2;
+    public const uint GA_ROOT = 2, GA_ROOTOWNER = 3;
+    public const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+    public const int APPMODEL_ERROR_NO_PACKAGE = 15700;
     public const int DWMWA_EXTENDED_FRAME_BOUNDS = 9, DWMWA_CLOAKED = 14;
 
     public delegate IntPtr LowLevelKeyboardProc(int nCode, IntPtr wParam, IntPtr lParam);
     public delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
 
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
+    [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr parent, EnumWindowsProc cb, IntPtr lParam);
+    [DllImport("kernel32.dll")] public static extern SafeProcessHandle OpenProcess(uint access, bool inherit, uint processId);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern bool QueryFullProcessImageName(
+        SafeProcessHandle process, uint flags, StringBuilder name, ref int size);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)] public static extern int GetPackageFamilyName(
+        SafeProcessHandle process, ref int length, StringBuilder name);
     [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern IntPtr GetDesktopWindow();
     [DllImport("user32.dll")] public static extern IntPtr GetShellWindow();

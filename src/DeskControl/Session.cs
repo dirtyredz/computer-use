@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using DeskControl.Capture;
 
 namespace DeskControl;
 
@@ -6,6 +7,9 @@ namespace DeskControl;
 internal sealed class Session(Lease lease)
 {
     public Lease Lease => lease;
+    public string? RemoteTarget { get; set; }
+    public Frame? LatestFrame { get; set; }
+    public WindowIdentity? ScreenshotForeground { get; set; }
     bool chord;
 
     /// <summary>The owner ended this session on purpose (Stop pill, mouse takeover or stop chord), not idle expiry or a tool error.</summary>

@@ -9,8 +9,10 @@ internal sealed class Tools(FrameStore store, TimeSpan idle, bool observeOnly) :
     static readonly HashSet<string> InputTools = ["type", "click", "key", "scroll", "scroll_to_end"];
     OwnerUi? ui;
     Session? Current => ui?.Current;
-    Frame? latest;
     volatile bool ended;
+    internal Func<Action, string, OwnerUi> CreateOwnerUi { get; init; } = (purge, root) => new(purge, root);
+    internal Func<Native.POINT?, InputWindow?> ProbeWindow { get; init; } = WindowProbe.Read;
+    internal Func<Bitmap> CaptureBitmap { get; init; } = ScreenCapture.Take;
 
     /// <summary>HTTP mode: once the owner stopped the last session, refuse to start another (stdio keeps restarting).</summary>
     public bool StickyOwnerStop { get; init; }
@@ -64,7 +66,7 @@ internal sealed class Tools(FrameStore store, TimeSpan idle, bool observeOnly) :
             {
                 cancellation.ThrowIfCancellationRequested();
                 if (ended) throw new Refusal("session ended") { Code = "ended" };
-                ui ??= new OwnerUi(() => cleanup.Run(store.Purge), store.Root);
+                ui ??= CreateOwnerUi(() => cleanup.Run(store.Purge), store.Root);
                 if (!ui.Alive) throw new Refusal("owner UI stopped, no input until restart", "lost") { Code = "ui:dead" };
                 if (StickyOwnerStop && Current is { OwnerStopped: true }) throw new Refusal("owner stopped control; do not start another session until the owner re-enables it", "lost") { Code = "owner:stopped" };
                 var session = ui.Begin(() => new Lease(() => Environment.TickCount64, (long)idle.TotalMilliseconds));
@@ -81,9 +83,22 @@ internal sealed class Tools(FrameStore store, TimeSpan idle, bool observeOnly) :
                 int timeout = Int("timeout") ?? 4000;
                 if (timeout is < 250 or > 15000) throw new Refusal("invalid timeout") { Code = "args" };
                 var screen = ScreenCapture.Bounds;
+                WindowIdentity? capturedForeground = null;
+                Frame? published = null;
+                string? declaredTarget = null;
+
+                Bitmap TakeFrame()
+                {
+                    var before = ProbeWindow(null)?.Identity;
+                    var bitmap = CaptureBitmap();
+                    var after = ProbeWindow(null)?.Identity;
+                    capturedForeground = before == after ? before : null;
+                    return bitmap;
+                }
 
                 void Gate(Native.POINT? at)
                 {
+                    InputGuard.Require(session, ProbeWindow, at);
                     ui.Takeover.ThrowIfPending();
                     session.Lease.Require();
                     session.Lease.Touch();
@@ -102,21 +117,22 @@ internal sealed class Tools(FrameStore store, TimeSpan idle, bool observeOnly) :
                     fields["screen_width"] = screen.Width;
                     fields["screen_height"] = screen.Height;
                     if (args.TryGetProperty("inline", out var inline) && inline.GetBoolean()) image = Convert.ToBase64String(png);
-                    latest = frame;
+                    published = frame;
                 }
                 Point PointForInput() => x == null || y == null
                     ? new(screen.X + screen.Width / 2, screen.Y + screen.Height / 2)
-                    : MapPoint(latest, screen, x.Value, y.Value);
+                    : MapPoint(session.LatestFrame, screen, x.Value, y.Value);
                 void LogInput(string action) =>
                     store.Record(action, Environment.TickCount64 - started, "attempt", text, x, y, amount, session.Lease.Age);
 
                 switch (name)
                 {
                     case "screenshot": case "pick_target":
-                        using (var shot = Sample.Settled(timeout)) Publish(shot);
+                        declaredTarget = InputGuard.ValidateTarget(Str("remote_target"));
+                        using (var shot = Sample.Settled(timeout, TakeFrame)) Publish(shot);
                         break;
                     case "wait_settled":
-                        using (Sample.Settled(timeout)) fields["settled"] = true;
+                        using (Sample.Settled(timeout, CaptureBitmap)) fields["settled"] = true;
                         break;
                     case "status":
                         var locks = LockKeys.Read();
@@ -150,7 +166,7 @@ internal sealed class Tools(FrameStore store, TimeSpan idle, bool observeOnly) :
                             LogInput("wheel");
                             Input.Pointer(Gate, park.X, park.Y, amount.Value);
                             Thread.Sleep(260);
-                            using var after = Sample.Settled();
+                            using var after = Sample.Settled(4000, TakeFrame);
                             var unchanged = previous != null && ScreenGuard.Stable(previous, after.Pixels);
                             previous = after.Pixels;
                             if (unchanged || step == limit)
@@ -174,6 +190,13 @@ internal sealed class Tools(FrameStore store, TimeSpan idle, bool observeOnly) :
                         break;
                 }
                 ui.Takeover.ThrowIfPending();
+                session.Lease.Require();
+                if (published != null)
+                {
+                    session.LatestFrame = published;
+                    session.ScreenshotForeground = capturedForeground;
+                }
+                if (declaredTarget != null) session.RemoteTarget = declaredTarget;
                 session.Lease.Touch();
             }
         }
