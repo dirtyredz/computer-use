@@ -43,11 +43,15 @@ internal static class Input
     internal static Action ClickThrough = () => { };
 
     /// <summary>Runs the injector with the pass-through window open until a short tail after it returns.</summary>
-    static uint Inject(Native.INPUT[] batch)
+    static uint Inject(Native.INPUT[] batch, Action<Native.POINT?>? gate = null, Native.POINT? at = null)
     {
         Volatile.Write(ref injectingUntil, long.MaxValue);
-        ClickThrough();
-        try { return Injector(batch); }
+        try
+        {
+            ClickThrough();
+            gate?.Invoke(at);
+            return Injector(batch);
+        }
         finally { if (!holding) Volatile.Write(ref injectingUntil, Clock() + PassthroughTailMs); }
     }
 
@@ -57,20 +61,19 @@ internal static class Input
     internal static Func<Native.INPUT[], uint> Injector = b => Native.SendInput((uint)b.Length, b, Size);
 
     /// <summary>
-    /// The single input boundary: re-runs the caller's foreground/pin gate immediately before the batch
-    /// (a Refusal aborts it), and on a short insertion releases every key/button left down.
+    /// Runs the input gate immediately before the batch, with the pill already click-through for hit testing.
+    /// A short insertion releases every key or button left down.
     /// Unavoidable residual: focus can still change in the microseconds between the gate and the injector.
     /// </summary>
     static void Send(Action<Native.POINT?> gate, Native.INPUT[] batch, Native.POINT? at = null, Native.INPUT[]? release = null)
     {
         if (OwnerModifiersHeld()) throw new Refusal("owner is holding a modifier key, release it and retry", "covered");
-        gate(at);
-        if (release == null) { Deliver(batch); return; }
+        if (release == null) { Deliver(batch, gate, at); return; }
         holding = true;
         Volatile.Write(ref injectingUntil, long.MaxValue);
         try
         {
-            Deliver(batch);
+            Deliver(batch, gate, at);
             Sleep(ClickHoldMs);
             var sent = (int)Inject(release);
             if (sent < release.Length)
@@ -86,9 +89,9 @@ internal static class Input
         }
     }
 
-    static void Deliver(Native.INPUT[] batch)
+    static void Deliver(Native.INPUT[] batch, Action<Native.POINT?> gate, Native.POINT? at)
     {
-        var n = Inject(batch);
+        var n = Inject(batch, gate, at);
         if (n < batch.Length)
         {
             var undo = ReleasesFor(batch.Take((int)n));

@@ -35,15 +35,15 @@ internal sealed record Sample(Bitmap Image, byte[] Pixels) : IDisposable
     public void Dispose() => Image.Dispose();
 
     /// <summary>Captures until two consecutive frames match; at the deadline returns the latest frame instead of refusing.</summary>
-    public static Sample Settled(int timeout = 4000)
+    public static Sample Settled(int timeout, Func<Bitmap> take)
     {
         long deadline = Environment.TickCount64 + timeout;
-        var image = ScreenCapture.Take();
+        var image = take();
         var pixels = ScreenGuard.Pixels(image);
         while (Environment.TickCount64 < deadline)
         {
             Thread.Sleep(135);
-            var next = ScreenCapture.Take();
+            var next = take();
             var nextPixels = ScreenGuard.Pixels(next);
             var stable = ScreenGuard.Stable(pixels, nextPixels);
             image.Dispose();

@@ -264,6 +264,7 @@ using (var watcher = new StopWatcher(() => { }))
 }
 
 var project = Directory.CreateDirectory(Path.Combine(Environment.CurrentDirectory, ".tmp", "test-" + Guid.NewGuid().ToString("N"))).FullName;
+InputGuardTests.Run(Directory.CreateDirectory(Path.Combine(project, "input-guard")).FullName, Check);
 var root = Path.Combine(project, ".tmp", "desk");
 const string sentinel = "SENTINEL_PRIVATE_INPUT";
 using (var storage = new FrameStore(project))
@@ -345,6 +346,8 @@ using (var locked = new FrameStore(project))
     nint HitAtCenter() => Root(Native.WindowFromPoint(new Native.POINT { X = (rect.Left + rect.Right) / 2, Y = (rect.Top + rect.Bottom) / 2 }));
     bool WaitFor(Func<bool> done) { for (int i = 0; i < 100 && !done(); i++) Thread.Sleep(20); return done(); }
     Check(WaitFor(() => Native.GetWindowRect(pillWnd, out rect) && Native.IsWindowVisible(pillWnd) && HitAtCenter() == pillWnd), "pill is the topmost window at its center for the owner");
+    var pillPoint = new Native.POINT { X = (rect.Left + rect.Right) / 2, Y = (rect.Top + rect.Bottom) / 2 };
+    Check(WindowProbe.Read(pillPoint)?.Identity.Process == (uint)Environment.ProcessId, "native hit test identifies the local pill process");
     var realInjector = Input.Injector;
     var realSleep = Input.Sleep;
     nint during = 0;

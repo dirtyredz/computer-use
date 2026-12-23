@@ -12,7 +12,7 @@ internal sealed class OwnerUi : IDisposable
     readonly ManualResetEventSlim ready = new();
     readonly Action purge;
     StopWatcher? stop;
-    MouseWatcher? mouse;
+    IDisposable? mouse;
     public MouseTakeover Takeover { get; }
     Glow? glow;
     readonly string? logDir;
@@ -25,7 +25,8 @@ internal sealed class OwnerUi : IDisposable
 
     public bool CaptureExcluded => glow?.CaptureExcluded ?? false;
 
-    public OwnerUi(Action purge, string? logDir = null, Func<nint, bool>? exclude = null)
+    public OwnerUi(Action purge, string? logDir = null, Func<nint, bool>? exclude = null,
+        Func<MouseTakeover, IDisposable>? watchMouse = null)
     {
         this.purge = purge;
         this.logDir = logDir;
@@ -37,7 +38,7 @@ internal sealed class OwnerUi : IDisposable
                 stop = Component("stop watcher", () => new StopWatcher(() => Current?.StopByChord()));
                 glow = Component("glow", () => new Glow(this, exclude ?? Glow.ExcludeFromCapture));
                 if (!glow.CaptureExcluded) Report("capture exclusion unavailable: glow and Stop pill may appear in screenshots (capture_exclusion=false)");
-                mouse = Component("mouse watcher", () => new MouseWatcher(Takeover));
+                mouse = Component("mouse watcher", () => watchMouse?.Invoke(Takeover) ?? new MouseWatcher(Takeover));
                 ready.Set();
                 Application.Run(new ApplicationContext());
             }
