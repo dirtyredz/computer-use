@@ -21,6 +21,12 @@ void Refuses(Action attempt, string test, string? state = null)
     throw new InvalidOperationException("accepted " + test);
 }
 
+using (var config = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "desk-control.runtimeconfig.json"))))
+{
+    Check(config.RootElement.GetProperty("runtimeOptions").TryGetProperty("rollForward", out var rollForward) &&
+        rollForward.GetString() == "Major", "desk-control.runtimeconfig.json must set rollForward to Major");
+}
+
 try { OwnerUi.Component<int>("glow", () => throw new Refusal("capture exclusion failed")); }
 catch (Refusal e) { Check(e.Message.StartsWith("glow failed (capture exclusion failed;"), "failing component is named"); }
 Check(OwnerUi.Component("mouse watcher", () => 7) == 7, "working component passes through");

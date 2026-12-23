@@ -2,6 +2,7 @@
 
 ## S1 validator notes
 
+- Keep `RollForward` set to `Major` in `DeskControl.csproj`. The deploy target has only the .NET 9 desktop runtime. Without this setting the .NET 8 app exits with a missing-framework error (`-2147450730`). The offline test checks the generated `desk-control.runtimeconfig.json`.
 - Capture covers the whole virtual screen. Take a fresh screenshot after changing focus, including after clicks and key chords that activate a different window.
 - Desk Control cannot detect a lock screen or sign-in prompt drawn inside a declared remote window. Stop if the screenshot shows one. Focus can also change between the final check and delivery.
 - Check the wheel location visually before scrolling. The server cannot identify guest controls from HWND hit tests. If the center contains a field, slider or dropdown, specify a safe content point.
