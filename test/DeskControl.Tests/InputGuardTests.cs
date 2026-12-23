@@ -43,7 +43,7 @@ internal static class InputGuardTests
             void Shot() => check(!Error(Call("screenshot", new { scale = .05 })), "synthetic screenshot published");
             var key = new { key = "Enter" };
             var click = new { x = 1, y = 1 };
-            void Denied(string tool, object args, string message, string test)
+            JsonElement Denied(string tool, object args, string message, string test)
             {
                 int before = batches;
                 var result = Call(tool, args);
@@ -51,6 +51,7 @@ internal static class InputGuardTests
                 if (!Error(result) || !detail.Contains(message, StringComparison.OrdinalIgnoreCase) || batches != before)
                     throw new InvalidOperationException($"{test}: {detail} (injected {batches - before} batches)");
                 check(true, test);
+                return result;
             }
             void KeyAllowed(string test)
             {
@@ -60,6 +61,10 @@ internal static class InputGuardTests
 
             Denied("key", key, "screenshot", "input before a screenshot is refused with zero injected batches");
             foreground = remote;
+            var deniedClick = Denied("click", click, "take a screenshot before input", "coordinate input without a frame requires a screenshot");
+            using (var detail = JsonDocument.Parse(deniedClick.GetProperty("content")[0].GetProperty("text").GetString()!))
+                check(detail.RootElement.GetProperty("idle_remaining_s").GetInt32() > 0,
+                    "coordinate refusal leaves the lease active");
             Shot();
             Denied("key", key, "pick_target", "remote foreground refuses input with zero injected batches");
             Denied("type", new { text = "ab", allowCapsLock = true }, "pick_target", "remote foreground refuses typing");

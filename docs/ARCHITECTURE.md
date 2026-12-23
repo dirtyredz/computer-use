@@ -6,7 +6,9 @@ One stdio process binds a project directory at launch. One call runs at a time. 
 
 Ruling 8: no window pin. `Capture/ScreenCapture` copies the whole virtual screen (PerMonitorV2, physical pixels); `Frame` maps screenshot pixels back to virtual-desktop coordinates. Only the final crop is encoded.
 
-Each published frame records the foreground HWND, thread and process observed on both sides of the capture. The single `Input` boundary invokes the policy in `InputGuard` before each action batch. It compares the foreground with that observation and checks the target of any pointer batch after the Stop pill becomes click-through. `WindowProbe` follows owned windows and resolves the app inside ApplicationFrameHost using its cross-process children. An unresolved window fails closed. Focus refusals leave the lease active.
+### S1 input boundary
+
+A screenshot can be published without a confirmed foreground. The published frame carries the HWND, thread and process only when the same identity was observed before and after the selected capture. Input requires a fresh screenshot when that identity is unavailable or the foreground has changed. Before each action batch, `Input` invokes `InputGuard` to verify the foreground and, for pointer batches, check the window under the point after the Stop pill becomes click-through. `WindowProbe` follows owned windows and resolves the app inside ApplicationFrameHost using its cross-process children. An unresolved window fails closed. Focus refusals leave the lease active.
 
 On partial delivery only outstanding releases are sent. The stop chord consumes ScrollLock down, repeats and up and releases the chord modifiers. `--observe-only` refuses input tools before any window check.
 

@@ -41,12 +41,15 @@ internal static class InputGuard
     public static void Require(Session session, Func<Native.POINT?, InputWindow?> probe, Native.POINT? point)
     {
         var foreground = RequireWindow(probe(null), session.RemoteTarget, "foreground window");
-        if (session.ScreenshotForeground is not WindowIdentity seen || foreground.Identity != seen)
-            throw new Refusal("take a screenshot before input: the foreground window changed or this session has no current screenshot", "covered")
-                { Code = "input:screenshot" };
+        if (session.LatestFrame?.Foreground is not WindowIdentity seen || foreground.Identity != seen)
+            throw ScreenshotRequired();
         if (point is { } at)
             RequireWindow(probe(at), session.RemoteTarget, "window under the pointer");
     }
+
+    internal static Refusal ScreenshotRequired() =>
+        new("take a screenshot before input: the foreground window changed or this session has no current screenshot", "covered")
+            { Code = "input:screenshot" };
 
     static InputWindow RequireWindow(InputWindow? window, string? target, string location)
     {

@@ -30,26 +30,26 @@ internal static class ScreenGuard
     }
 }
 
-internal sealed record Sample(Bitmap Image, byte[] Pixels) : IDisposable
+internal sealed record Sample(Bitmap Image, byte[] Pixels, WindowIdentity? Foreground) : IDisposable
 {
     public void Dispose() => Image.Dispose();
 
     /// <summary>Captures until two consecutive frames match; at the deadline returns the latest frame instead of refusing.</summary>
-    public static Sample Settled(int timeout, Func<Bitmap> take)
+    public static Sample Settled(int timeout, Func<(Bitmap Image, WindowIdentity? Foreground)> take)
     {
         long deadline = Environment.TickCount64 + timeout;
-        var image = take();
+        var (image, foreground) = take();
         var pixels = ScreenGuard.Pixels(image);
         while (Environment.TickCount64 < deadline)
         {
             Thread.Sleep(135);
-            var next = take();
+            var (next, nextForeground) = take();
             var nextPixels = ScreenGuard.Pixels(next);
             var stable = ScreenGuard.Stable(pixels, nextPixels);
             image.Dispose();
-            (image, pixels) = (next, nextPixels);
+            (image, pixels, foreground) = (next, nextPixels, nextForeground);
             if (stable) break;
         }
-        return new(image, pixels);
+        return new(image, pixels, foreground);
     }
 }

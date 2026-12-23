@@ -38,10 +38,6 @@ internal sealed class Tools(FrameStore store, TimeSpan idle, bool observeOnly) :
         return new { content, isError = error != null };
     }
 
-    /// <summary>Screenshot pixel to physical virtual-desktop point; before any screenshot, coordinates are virtual-screen pixels.</summary>
-    internal static Point MapPoint(Frame? frame, Rectangle screen, int x, int y) =>
-        frame?.Map(x, y) ?? new(screen.X + x, screen.Y + y);
-
     public object Call(string name, JsonElement args, CancellationToken cancellation)
     {
         var started = Environment.TickCount64;
@@ -83,17 +79,15 @@ internal sealed class Tools(FrameStore store, TimeSpan idle, bool observeOnly) :
                 int timeout = Int("timeout") ?? 4000;
                 if (timeout is < 250 or > 15000) throw new Refusal("invalid timeout") { Code = "args" };
                 var screen = ScreenCapture.Bounds;
-                WindowIdentity? capturedForeground = null;
                 Frame? published = null;
                 string? declaredTarget = null;
 
-                Bitmap TakeFrame()
+                (Bitmap Image, WindowIdentity? Foreground) TakeFrame()
                 {
                     var before = ProbeWindow(null)?.Identity;
                     var bitmap = CaptureBitmap();
                     var after = ProbeWindow(null)?.Identity;
-                    capturedForeground = before == after ? before : null;
-                    return bitmap;
+                    return (bitmap, before == after ? before : null);
                 }
 
                 void Gate(Native.POINT? at)
@@ -108,7 +102,8 @@ internal sealed class Tools(FrameStore store, TimeSpan idle, bool observeOnly) :
                 {
                     Rectangle? crop = args.TryGetProperty("region", out var r) ? new Rectangle(r.GetProperty("x").GetInt32(),
                         r.GetProperty("y").GetInt32(), r.GetProperty("width").GetInt32(), r.GetProperty("height").GetInt32()) : null;
-                    var frame = Frame.Create(screen, crop, args.TryGetProperty("scale", out var s) ? s.GetDouble() : 1);
+                    var frame = Frame.Create(screen, crop, args.TryGetProperty("scale", out var s) ? s.GetDouble() : 1,
+                        shot.Foreground);
                     var png = frame.Encode(shot.Image);
                     fields["path"] = store.Save(png);
                     fields["frame_id"] = frame.Id;
@@ -121,7 +116,7 @@ internal sealed class Tools(FrameStore store, TimeSpan idle, bool observeOnly) :
                 }
                 Point PointForInput() => x == null || y == null
                     ? new(screen.X + screen.Width / 2, screen.Y + screen.Height / 2)
-                    : MapPoint(session.LatestFrame, screen, x.Value, y.Value);
+                    : (session.LatestFrame ?? throw InputGuard.ScreenshotRequired()).Map(x.Value, y.Value);
                 void LogInput(string action) =>
                     store.Record(action, Environment.TickCount64 - started, "attempt", text, x, y, amount, session.Lease.Age);
 
@@ -132,7 +127,7 @@ internal sealed class Tools(FrameStore store, TimeSpan idle, bool observeOnly) :
                         using (var shot = Sample.Settled(timeout, TakeFrame)) Publish(shot);
                         break;
                     case "wait_settled":
-                        using (Sample.Settled(timeout, CaptureBitmap)) fields["settled"] = true;
+                        using (Sample.Settled(timeout, () => (CaptureBitmap(), null))) fields["settled"] = true;
                         break;
                     case "status":
                         var locks = LockKeys.Read();
@@ -156,9 +151,9 @@ internal sealed class Tools(FrameStore store, TimeSpan idle, bool observeOnly) :
                         Interlocked.Exchange(ref ui.ClickTime, Environment.TickCount64);
                         break;
                     case "scroll": case "scroll_to_end":
-                        var park = PointForInput();
                         amount ??= 5;
                         if (amount == 0 || amount is < -20 or > 20) throw new Refusal("invalid amount") { Code = "args" };
+                        var park = PointForInput();
                         byte[]? previous = null;
                         int limit = name == "scroll" ? 1 : 20;
                         for (int step = 1; step <= limit; step++)
@@ -191,11 +186,7 @@ internal sealed class Tools(FrameStore store, TimeSpan idle, bool observeOnly) :
                 }
                 ui.Takeover.ThrowIfPending();
                 session.Lease.Require();
-                if (published != null)
-                {
-                    session.LatestFrame = published;
-                    session.ScreenshotForeground = capturedForeground;
-                }
+                if (published != null) session.LatestFrame = published;
                 if (declaredTarget != null) session.RemoteTarget = declaredTarget;
                 session.Lease.Touch();
             }

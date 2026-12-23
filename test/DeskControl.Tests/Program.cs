@@ -56,8 +56,6 @@ var region = Frame.Create(screen, new(100, 100, 400, 200), 1);
 Check(region.Map(10, 20) == new Point(-1810, 120), "negative-origin monitor: region offset and pixel center");
 var scaled = Frame.Create(new(0, 0, 1920, 1080), null, 1);
 Check(scaled.Size == new Size(1280, 720) && scaled.Map(640, 360) == new Point(960, 540), "125% DPI screen: downscaled screenshot maps to physical pixels");
-Check(Tools.MapPoint(null, screen, 5, 6) == new Point(-1915, 6), "no screenshot yet: coordinates are virtual-screen pixels");
-Check(Tools.MapPoint(region, screen, 10, 20) == new Point(-1810, 120), "latest screenshot maps clicks");
 Refuses(() => Frame.Create(screen, new(int.MaxValue, 0, 3, 5), 1), "crop overflow");
 var changed = new byte[1024];
 changed.AsSpan(0, 300).Fill(1);

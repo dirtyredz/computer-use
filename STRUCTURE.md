@@ -10,8 +10,7 @@
   - `Http/HttpHost.cs` owns the loopback HTTP transport (`--http`): bearer auth, `POST /mcp`, `POST /stop`.
   - `Lease.cs`, `Session.cs` own the 60 s idle lease, the session's remote declaration and the last published frame.
   - `Owner/` owns the owner-facing UI thread: `OwnerUi` (session lifecycle), `Glow` (pointer glow + Stop button), `StopWatcher`/`StopChord` (stop-chord hook).
-  - `Typing.cs`, `Input.cs`, `Native.cs` own text plans and lock keys, injection and Win32 declarations.
-  - `InputGuard.cs` owns the per-batch input policy. `WindowProbe.cs` resolves foreground and pointer windows to their processes and packages.
+  - `Input/` owns text plans and lock keys (`Typing.cs`), injection (`Input.cs`), the per-batch input policy (`InputGuard.cs`), and foreground and pointer window identification (`WindowProbe.cs`). `Native.cs` holds shared Win32 declarations.
   - `Capture/` owns whole-screen capture, settling, cropping and coordinate mapping. `FrameStore.cs` owns session PNGs and redacted logs.
 - `test/DeskControl.Tests/` contains offline safety tests and the stdio child smoke.
 - `scripts/setup/register.ps1` previews or applies Claude Code local registration.
