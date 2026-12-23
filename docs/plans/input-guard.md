@@ -4,10 +4,10 @@
 
 | Ask | Shipped as | Evidence |
 |---|---|---|
-| "refuses click/type/key when the foreground window belongs to a remote-desktop client (msrdc.exe, mstsc.exe, msrdcw.exe, Windows App/AVD)" | `InputGuard` remote processes, packages and classes (816cd85) | Validator V1 |
+| "refuses click/type/key when the foreground window belongs to a remote-desktop client (msrdc.exe, mstsc.exe, msrdcw.exe, Windows App/AVD)" | `InputGuard` remote processes, packages and classes (816cd85) | Validator V1; live remote client deferred to the next live session (Skippy ruling) |
 | "or shows a sign-in or lock screen" | Local credential processes and packages. A screen drawn inside a remote window is not detectable | Validator V2 |
 | "UNLESS the lease or session explicitly declares that window as its target ... that path must keep working with an explicit opt-in" | `pick_target` `remote_target` | Validator V3; live msrdc title match is pending the next live session (Skippy's ruling 2026-12-22, Skippy reports back) |
-| "Also refuse an input batch when the foreground window changed since the last screenshot" | Screenshot foreground identity check | Validator V4 |
+| "Also refuse an input batch when the foreground window changed since the last screenshot" | Screenshot foreground identity check | Validator V4; live focus change deferred to the next live session (Skippy ruling) |
 
 ## Validation
 
