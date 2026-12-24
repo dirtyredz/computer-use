@@ -59,14 +59,19 @@ internal static class HoldRunner
             });
         }
 
+        void Poll()
+        {
+            if (plan.Point == null) Check(null);
+            else Input.Beneath(() => Check(plan.Point));
+        }
+
         void WaitUntil(int offset)
         {
             long deadline = start + offset;
             long poll;
             while ((poll = Now()) < deadline)
             {
-                if (plan.Point == null) Check(null);
-                else Input.Beneath(() => Check(plan.Point));
+                Poll();
                 long remaining = Math.Min(deadline, poll + 25) - Now();
                 if (remaining > 0) Wait((int)remaining);
             }
@@ -87,6 +92,7 @@ internal static class HoldRunner
                 }
             }
             WaitUntil(plan.Duration);
+            Poll(); // covers the final wait, while input is still held
         }
         finally { ReleaseAll(); }
         // No window check here: the release itself may open a new window, and the frame should show it.

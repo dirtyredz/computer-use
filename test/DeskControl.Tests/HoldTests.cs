@@ -232,6 +232,12 @@ internal static class HoldTests
         check(Failed(Call(walk)) && owner.Current!.Lease.Reason == Lease.OwnerTakeover, "second takeover ends control");
 
         Reset();
+        tick = () => { if (owner.Time == 700) foreground = Window(2, "game.exe"); };
+        var late = Call(new { key = "F", duration_ms = 700 });
+        check(Failed(late) && late.ToString().Contains("screenshot") && Keys("Ff") && captures.Count == 0,
+            "focus change during the final wait releases once and refuses");
+
+        Reset();
         accept = (_, _) => 1;
         check(Failed(Call(Mouse())) && attempts.Count == 1 && events.Count == 1, "move-only delivery needs no button up");
         Reset();
