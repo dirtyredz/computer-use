@@ -2,13 +2,9 @@ using System.Runtime.InteropServices;
 
 namespace DeskControl;
 
-/// <summary>
-/// The only SendInput caller. Every key is ONE atomic SendInput batch containing its own down AND up events.
-/// A click is a down batch, a short hold, then an up batch that is always sent (and retried), so a stop
-/// can never leave a button held.
-/// </summary>
 internal enum MouseButton { Left, Right, Middle }
 
+/// <summary>The sole SendInput caller. Taps are atomic, clicks and holds have separate releases.</summary>
 internal static class Input
 {
     /// <summary>Stamped into dwExtraInfo of every event we inject so the hooks can tell ours from other software's.</summary>
@@ -43,14 +39,15 @@ internal static class Input
     internal static Action ClickThrough = () => { };
 
     /// <summary>Runs the injector with the pass-through window open until a short tail after it returns.</summary>
-    static uint Inject(Native.INPUT[] batch, Action<Native.POINT?>? gate = null, Native.POINT? at = null)
+    internal static uint Inject(Native.INPUT[] batch, Action<Native.POINT?>? gate = null, Native.POINT? at = null,
+        Func<Native.INPUT[], uint>? deliver = null)
     {
         Volatile.Write(ref injectingUntil, long.MaxValue);
         try
         {
             ClickThrough();
             gate?.Invoke(at);
-            return Injector(batch);
+            return (deliver ?? Injector)(batch);
         }
         finally { if (!holding) Volatile.Write(ref injectingUntil, Clock() + PassthroughTailMs); }
     }
@@ -101,13 +98,14 @@ internal static class Input
     }
 
     // Only the outstanding releases may be retried, never the original input.
-    static void Release(Native.INPUT[] outstanding)
+    internal static bool Release(Native.INPUT[] outstanding, bool bypassUi = false)
     {
         for (int i = 0; i < 3 && outstanding.Length != 0; i++)
         {
-            int sent = (int)Inject(outstanding);
+            int sent = (int)(bypassUi ? Injector(outstanding) : Inject(outstanding));
             outstanding = outstanding[sent..];
         }
+        return outstanding.Length == 0;
     }
 
     /// <summary>Key-ups / button-ups for every down in the inserted prefix whose up was not inserted.</summary>
@@ -168,6 +166,20 @@ internal static class Input
     /// <summary>Click (left unless told otherwise) or wheel at a physical screen point using absolute virtual-desktop coordinates.</summary>
     public static void Pointer(Action<Native.POINT?> gate, int x, int y, int wheel = 0, MouseButton button = MouseButton.Left)
     {
+        var batch = PointerBatch(x, y, wheel, button);
+        Send(gate, batch, new Native.POINT { X = x, Y = y }, wheel == 0 ? ReleasesFor(batch) : null);
+    }
+
+    internal static MouseButton ParseButton(string button) => button switch
+    {
+        "left" => MouseButton.Left,
+        "right" => MouseButton.Right,
+        "middle" => MouseButton.Middle,
+        _ => throw new Refusal("invalid button: use left, right or middle") { Code = "args" },
+    };
+
+    internal static Native.INPUT[] PointerBatch(int x, int y, int wheel, MouseButton button)
+    {
         int vx = Native.GetSystemMetrics(Native.SM_XVIRTUALSCREEN), vy = Native.GetSystemMetrics(Native.SM_YVIRTUALSCREEN);
         int vw = Native.GetSystemMetrics(Native.SM_CXVIRTUALSCREEN), vh = Native.GetSystemMetrics(Native.SM_CYVIRTUALSCREEN);
         int nx = (int)Math.Round((x - vx) * 65535.0 / (vw - 1)), ny = (int)Math.Round((y - vy) * 65535.0 / (vh - 1));
@@ -175,14 +187,13 @@ internal static class Input
         Native.INPUT M(uint f) => new() { type = Native.INPUT_MOUSE, u = new Native.InputUnion { mi = new Native.MOUSEINPUT { dx = nx, dy = ny, dwFlags = f | abs, dwExtraInfo = Tag } } };
         var action = M(0x0800);
         action.u.mi.mouseData = unchecked((uint)(-120 * wheel));
-        var at = new Native.POINT { X = x, Y = y };
-        var (down, up) = button switch
+        if (wheel != 0) return [M(Native.MOUSEEVENTF_MOVE), action];
+        var down = button switch
         {
-            MouseButton.Right => (Native.MOUSEEVENTF_RIGHTDOWN, Native.MOUSEEVENTF_RIGHTUP),
-            MouseButton.Middle => (Native.MOUSEEVENTF_MIDDLEDOWN, Native.MOUSEEVENTF_MIDDLEUP),
-            _ => (Native.MOUSEEVENTF_LEFTDOWN, Native.MOUSEEVENTF_LEFTUP),
+            MouseButton.Right => Native.MOUSEEVENTF_RIGHTDOWN,
+            MouseButton.Middle => Native.MOUSEEVENTF_MIDDLEDOWN,
+            _ => Native.MOUSEEVENTF_LEFTDOWN,
         };
-        if (wheel == 0) Send(gate, [M(Native.MOUSEEVENTF_MOVE), M(down)], at, [M(up)]);
-        else Send(gate, [M(Native.MOUSEEVENTF_MOVE), action], at);
+        return [M(Native.MOUSEEVENTF_MOVE), M(down)];
     }
 }

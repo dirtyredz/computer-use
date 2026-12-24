@@ -6,11 +6,11 @@ namespace DeskControl;
 
 internal sealed class Tools(FrameStore store, TimeSpan idle, bool observeOnly) : IDisposable
 {
-    static readonly HashSet<string> InputTools = ["type", "click", "key", "scroll", "scroll_to_end"];
-    OwnerUi? ui;
+    static readonly HashSet<string> InputTools = ["type", "click", "key", "hold", "scroll", "scroll_to_end"];
+    IOwnerUi? ui;
     Session? Current => ui?.Current;
     volatile bool ended;
-    internal Func<Action, string, OwnerUi> CreateOwnerUi { get; init; } = (purge, root) => new(purge, root);
+    internal Func<Action, string, IOwnerUi> CreateOwnerUi { get; init; } = (purge, root) => new OwnerUi(purge, root);
     internal Func<Native.POINT?, InputWindow?> ProbeWindow { get; init; } = WindowProbe.Read;
     internal Func<Bitmap> CaptureBitmap { get; init; } = ScreenCapture.Take;
 
@@ -138,17 +138,11 @@ internal sealed class Tools(FrameStore store, TimeSpan idle, bool observeOnly) :
                         fields["scroll_lock"] = locks.Scroll;
                         break;
                     case "click":
-                        var button = (Str("button") ?? "left") switch
-                        {
-                            "left" => MouseButton.Left,
-                            "right" => MouseButton.Right,
-                            "middle" => MouseButton.Middle,
-                            _ => throw new Refusal("invalid button: use left, right or middle") { Code = "args" },
-                        };
+                        var button = Input.ParseButton(Str("button") ?? "left");
                         var point = PointForInput();
                         LogInput(name);
                         Input.Pointer(Gate, point.X, point.Y, 0, button);
-                        Interlocked.Exchange(ref ui.ClickTime, Environment.TickCount64);
+                        ui.MarkClick();
                         break;
                     case "scroll": case "scroll_to_end":
                         amount ??= 5;
@@ -172,6 +166,12 @@ internal sealed class Tools(FrameStore store, TimeSpan idle, bool observeOnly) :
                                 break;
                             }
                         }
+                        break;
+                    case "hold":
+                        var hold = HoldPlan.Create(args, session.LatestFrame);
+                        LogInput(name);
+                        HoldRunner.Run(hold, Gate, cancellation);
+                        using (var shot = Sample.Settled(timeout, TakeFrame)) Publish(shot);
                         break;
                     case "key":
                         LogInput(name);

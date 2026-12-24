@@ -2,11 +2,21 @@ using System.Runtime.InteropServices;
 
 namespace DeskControl.Owner;
 
+internal interface IOwnerUi : IDisposable
+{
+    Session? Current { get; }
+    MouseTakeover Takeover { get; }
+    bool Alive { get; }
+    bool CaptureExcluded { get; }
+    Session Begin(Func<Lease> lease);
+    void MarkClick();
+}
+
 /// <summary>
 /// The owner-facing UI thread: stop-chord watcher, pointer glow and mouse takeover watcher. Holds the current
 /// session; the first tool call after a stop or idle timeout starts a new one. Frames are purged whenever a session stops.
 /// </summary>
-internal sealed class OwnerUi : IDisposable
+internal sealed class OwnerUi : IOwnerUi
 {
     readonly Thread thread;
     readonly ManualResetEventSlim ready = new();
@@ -20,6 +30,7 @@ internal sealed class OwnerUi : IDisposable
     Session? session;
     public Session? Current => Volatile.Read(ref session);
     public long ClickTime;
+    public void MarkClick() => Interlocked.Exchange(ref ClickTime, Environment.TickCount64);
     public nint PillHandle => glow?.StopHandle ?? 0;
     public bool Alive => thread.IsAlive;
 
