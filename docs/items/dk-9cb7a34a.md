@@ -2,7 +2,7 @@
 id: dk-9cb7a34a
 type: feature
 created: 2026-12-22
-status: wip
+status: done
 since: 2026-12-24
 area:
 priority: P1
@@ -28,6 +28,10 @@ Requirements:
 - A hold always releases: on timeout, error, cancel, Stop, owner takeover, lease release or expiry, and process exit. No key or button is ever left stuck down.
 - The input guards stay intact: owner mouse movement still stops the agent, and the guard is re-checked during the hold (release if the foreground becomes a remote-desktop or sign-in window).
 - Return a frame after release.
+
+Shipped 2026-12-24 (merge c3d8700, deployed to desk-build-host; build-host-mcp tool snapshot c587321). Live on build-host, measured in a test window:
+F held 603 ms and left button 590 ms (600 asked); W 2991 ms with D 1018 ms during it (3000 / 1000 asked); 10001 ms refused.
+Not checked live: Moonlight Peaks Start Game (seven_goblins does not own the game), and owner-mouse interruption (covered offline by the validator).
 
 ## Notes
 
