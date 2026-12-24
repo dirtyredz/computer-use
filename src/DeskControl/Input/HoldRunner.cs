@@ -65,7 +65,8 @@ internal static class HoldRunner
             long poll;
             while ((poll = Now()) < deadline)
             {
-                Check(plan.Point);
+                if (plan.Point == null) Check(null);
+                else Input.Beneath(() => Check(plan.Point));
                 long remaining = Math.Min(deadline, poll + 25) - Now();
                 if (remaining > 0) Wait((int)remaining);
             }
@@ -88,6 +89,8 @@ internal static class HoldRunner
             WaitUntil(plan.Duration);
         }
         finally { ReleaseAll(); }
-        Check(plan.Point);
+        // No window check here: the release itself may open a new window, and the frame should show it.
+        cancellation.ThrowIfCancellationRequested();
+        if (Exiting) throw new Refusal("session ended");
     }
 }

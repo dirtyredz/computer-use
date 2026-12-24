@@ -45,8 +45,8 @@ internal static class Input
     /// <summary>True while our own mouse batch is being injected (and briefly after), so the Beacon pill never receives it.</summary>
     internal static bool Injecting => Volatile.Read(ref injectingUntil) > Clock();
 
-    /// <summary>Makes the Beacon pill click-through; runs on the injecting thread before every batch. The owner UI wires it.</summary>
-    internal static Action ClickThrough = () => { };
+    /// <summary>Sets whether the Beacon pill is click-through; true before every batch, on the injecting thread. The owner UI wires it.</summary>
+    internal static Action<bool> ClickThrough = _ => { };
 
     /// <summary>Runs the injector with the pass-through window open until a short tail after it returns.</summary>
     internal static uint Inject(Native.INPUT[] batch, Action<Native.POINT?>? gate = null, Native.POINT? at = null,
@@ -55,11 +55,30 @@ internal static class Input
         Volatile.Write(ref injectingUntil, long.MaxValue);
         try
         {
-            ClickThrough();
+            ClickThrough(true);
             gate?.Invoke(at);
             return (deliver ?? Injector)(batch);
         }
         finally { if (!holding) Volatile.Write(ref injectingUntil, Clock() + PassthroughTailMs); }
+    }
+
+    /// <summary>
+    /// Runs a pointer check with the pill click-through, so it resolves the window beneath the pill, then restores it
+    /// so Stop stays clickable. Holding the window open meanwhile stops the pill's own refresh from undoing it.
+    /// </summary>
+    internal static void Beneath(Action check)
+    {
+        long until = Interlocked.Exchange(ref injectingUntil, long.MaxValue);
+        try
+        {
+            ClickThrough(true);
+            check();
+        }
+        finally
+        {
+            Volatile.Write(ref injectingUntil, until);
+            ClickThrough(Injecting);
+        }
     }
 
     static readonly int Size = Marshal.SizeOf<Native.INPUT>();

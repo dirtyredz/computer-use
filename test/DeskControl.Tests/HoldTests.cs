@@ -23,7 +23,7 @@ internal static class HoldTests
     {
         var sent = new List<Native.INPUT>();
         var down = new HashSet<int>();
-        Input.ClickThrough = () => { };
+        Input.ClickThrough = _ => { };
         Input.Injector = batch => { sent.AddRange(batch); return (uint)batch.Length; };
         Input.IsDown = down.Contains;
         var args = JsonSerializer.SerializeToElement(new { });
@@ -62,7 +62,8 @@ internal static class HoldTests
         bool modifier = false, throwProbe = false, tailClosed = false;
         int pointerChecks = 0;
         Input.Clock = HoldRunner.Now = () => owner.Time;
-        Input.ClickThrough = () => { };
+        bool through = false;
+        Input.ClickThrough = on => through = on;
         Input.OwnerModifiersHeld = () => modifier;
         Input.Injector = batch =>
         {
@@ -76,12 +77,14 @@ internal static class HoldTests
             if (ms is < 1 or > 25) throw new InvalidOperationException("invalid hold poll interval");
             owner.Time += ms;
             if (!Input.Injecting) tailClosed = true;
+            through = Input.Injecting; // the pill's own refresh timer
             tick();
         };
 
         static InputWindow Window(int id, string process) => new(new(id, 1, 1), "", [new(process, "", "")]);
         var local = Window(1, "game.exe");
         var remote = Window(2, "mstsc.exe");
+        var pill = Window(9, "desk-control.exe");
         var foreground = local;
         var pointer = local;
         using var store = new FrameStore(project);
@@ -93,7 +96,7 @@ internal static class HoldTests
                 if (throwProbe) throw new IOException();
                 if (point == null) return foreground;
                 pointerChecks++;
-                return pointer;
+                return through ? pointer : pill; // the Stop pill covers the point unless click-through
             },
             CaptureBitmap = () =>
             {
@@ -116,7 +119,7 @@ internal static class HoldTests
             tick = () => { };
             accept = (_, size) => size;
             foreground = pointer = local;
-            modifier = throwProbe = tailClosed = false;
+            modifier = throwProbe = tailClosed = through = false;
             pointerChecks = 0;
         }
         object Mouse(string button = "left") => new { button, x = 1, y = 1, frame_id = owner.Current!.LatestFrame!.Id, duration_ms = 700 };
@@ -166,14 +169,31 @@ internal static class HoldTests
         check(!Failed(result) && Keys("WDdw") && events.Select(e => e.Time).SequenceEqual([0L, 1000, 2000, 3000])
             && captures.Count > 0 && captures.All(n => n == 4) && result.GetProperty("content").GetArrayLength() == 2,
             "diagonal walk releases before inline capture");
+        Reset();
+        var opened = Window(5, "menu.exe");
+        accept = (n, size) =>
+        {
+            if (n == 4) foreground = opened;
+            return size;
+        };
+        result = Call(walk);
+        check(!Failed(result) && Keys("WDdw") && result.GetProperty("content").GetArrayLength() == 2 &&
+            owner.Current!.LatestFrame!.Foreground == opened.Identity, "window opened by the release is returned as a frame");
         foreach (var (button, down, up) in new[] { ("left", 2u, 4u), ("right", 8u, 16u), ("middle", 32u, 64u) })
         {
             Reset();
             check(!Failed(Call(Mouse(button))) && events.Count == 3 && events[2].Time == 700 && tailClosed &&
                 events.All(e => e.Input.u.mi.dwExtraInfo == Input.Tag) && pointerChecks >= 28 &&
                 events.Select(e => e.Input.u.mi.dwFlags & 127).SequenceEqual([1u, down, up]) &&
-                captures.First() == 3, button + " hold polls pointer and leaves Stop clickable");
+                captures.First() == 3 && !through, button + " hold polls pointer and leaves Stop clickable");
         }
+
+        Reset();
+        tick = () => { if (!Input.Injecting) pointer = remote; };
+        var covered = Call(Mouse());
+        check(Failed(covered) && covered.ToString().Contains("remote desktop") && events.Count == 3 &&
+            events[2].Time == Input.PassthroughTailMs && captures.Count == 0 && !through,
+            "blocked window beneath Stop releases the button and leaves Stop clickable");
 
         Reset();
         var mouseWalk = new { button = "left", x = 1, y = 1, frame_id = owner.Current!.LatestFrame!.Id, duration_ms = 700,
@@ -251,7 +271,7 @@ internal static class HoldTests
         Reset();
         tick = () =>
         {
-            Input.ClickThrough = () => throw new IOException();
+            Input.ClickThrough = _ => throw new IOException();
             HoldRunner.OnExit();
             HoldRunner.OnExit();
         };

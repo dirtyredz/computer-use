@@ -107,7 +107,7 @@ Check(stopClicks == 2, "a normal owner click still stops once");
     Input.Sleep = _ => duringHold = Input.Injecting;
     int throughCalls = 0;
     bool throughBeforeInject = false;
-    Input.ClickThrough = () => throughCalls++;
+    Input.ClickThrough = _ => throughCalls++;
     Input.Injector = b => { duringBatch = Input.Injecting; throughBeforeInject = throughCalls > 0; return (uint)b.Length; };
     Check(!Input.Injecting, "pill is hit-testable before any agent input");
     Input.Pointer(_ => { }, 10, 10);
@@ -116,7 +116,7 @@ Check(stopClicks == 2, "a normal owner click still stops once");
     Check(Input.Injecting, "pill stays click-through within the tail");
     pillClock += 1;
     Check(!Input.Injecting, "pill is hit-testable again after the tail");
-    Input.ClickThrough = () => { };
+    Input.ClickThrough = _ => { };
     Input.Clock = realClock;
     Input.Injector = realInjector;
 }

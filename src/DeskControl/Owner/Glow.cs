@@ -28,10 +28,10 @@ internal sealed class Glow : LayeredForm
         stopButton = new StopPill(ui.StopPressed);
         StopHandle = stopButton.Handle;
         CaptureExcluded = glowHidden & exclude(StopHandle);
-        Input.ClickThrough = () => stopButton.SetClickThrough(true);
+        Input.ClickThrough = stopButton.SetClickThrough;
         timer.Tick += (_, _) => RefreshGlow();
         timer.Start();
-        Disposed += (_, _) => { Input.ClickThrough = () => { }; timer.Dispose(); halo.Dispose(); stopButton.Dispose(); };
+        Disposed += (_, _) => { Input.ClickThrough = _ => { }; timer.Dispose(); halo.Dispose(); stopButton.Dispose(); };
     }
 
     protected override CreateParams CreateParams
