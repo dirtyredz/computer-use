@@ -8,6 +8,7 @@ using DeskControl.Owner;
 
 bool headless = Environment.GetEnvironmentVariable("DESK_TEST_HEADLESS") == "1";
 if (headless) Console.WriteLine("Headless run skips live hooks, windows and desktop child smokes.");
+if (headless) Input.IsDown = _ => false;
 int count = 0;
 void Check(bool pass, string test)
 {

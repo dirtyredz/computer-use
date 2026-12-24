@@ -7,12 +7,48 @@ internal static class HoldTests
 {
     public static void Run(string project, Action<bool, string> check)
     {
-        var saved = (Input.Injector, Input.ClickThrough, Input.OwnerModifiersHeld, Input.Clock, HoldRunner.Now, HoldRunner.Wait, HoldRunner.Exiting);
-        try { Exercise(project, check); }
+        var saved = (Input.Injector, Input.ClickThrough, Input.OwnerModifiersHeld, Input.Clock, HoldRunner.Now, HoldRunner.Wait, HoldRunner.Exiting, Input.IsDown);
+        try
+        {
+            Exercise(project, check);
+            StuckRelease(project, check);
+        }
         finally
         {
-            (Input.Injector, Input.ClickThrough, Input.OwnerModifiersHeld, Input.Clock, HoldRunner.Now, HoldRunner.Wait, HoldRunner.Exiting) = saved;
+            (Input.Injector, Input.ClickThrough, Input.OwnerModifiersHeld, Input.Clock, HoldRunner.Now, HoldRunner.Wait, HoldRunner.Exiting, Input.IsDown) = saved;
         }
+    }
+
+    static void StuckRelease(string project, Action<bool, string> check)
+    {
+        var sent = new List<Native.INPUT>();
+        var down = new HashSet<int>();
+        Input.ClickThrough = () => { };
+        Input.Injector = batch => { sent.AddRange(batch); return (uint)batch.Length; };
+        Input.IsDown = down.Contains;
+        var args = JsonSerializer.SerializeToElement(new { });
+        using var store = new FrameStore(project);
+        void NewSession(bool observeOnly = false)
+        {
+            var owner = new TestOwner();
+            using var tools = new Tools(store, TimeSpan.FromMinutes(1), observeOnly) { CreateOwnerUi = (_, _) => owner };
+            tools.Call("status", args, default);
+            tools.Call("status", args, default);
+        }
+
+        NewSession();
+        check(sent.Count == 0, "new lease injects nothing when nothing reads down");
+        down.UnionWith([0x01, 0x04, 'W', 0x26, 0x10]);
+        NewSession(observeOnly: true);
+        check(sent.Count == 0, "observe-only lease injects nothing");
+        NewSession();
+        const uint up = Native.KEYEVENTF_SCANCODE | Native.KEYEVENTF_KEYUP;
+        check(sent.Count == 4 && sent.All(i => i.type == Native.INPUT_MOUSE
+                ? i.u.mi.dwExtraInfo == Input.Tag : i.u.ki.dwExtraInfo == Input.Tag) &&
+            sent.Take(2).Select(i => i.u.mi.dwFlags).SequenceEqual([Native.MOUSEEVENTF_LEFTUP, Native.MOUSEEVENTF_MIDDLEUP]) &&
+            sent.Skip(2).Select(i => (i.u.ki.wScan, i.u.ki.dwFlags)).SequenceEqual(
+                [(Input.ScanOf(0x26), up | Native.KEYEVENTF_EXTENDEDKEY), (Input.ScanOf('W'), up)]),
+            "new lease releases only what reads down, once");
     }
 
     static void Exercise(string project, Action<bool, string> check)

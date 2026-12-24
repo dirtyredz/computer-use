@@ -65,7 +65,9 @@ internal sealed class Tools(FrameStore store, TimeSpan idle, bool observeOnly) :
                 ui ??= CreateOwnerUi(() => cleanup.Run(store.Purge), store.Root);
                 if (!ui.Alive) throw new Refusal("owner UI stopped, no input until restart", "lost") { Code = "ui:dead" };
                 if (StickyOwnerStop && Current is { OwnerStopped: true }) throw new Refusal("owner stopped control; do not start another session until the owner re-enables it", "lost") { Code = "owner:stopped" };
+                var before = Current;
                 var session = ui.Begin(() => new Lease(() => Environment.TickCount64, (long)idle.TotalMilliseconds));
+                if (!observeOnly && session != before) Input.ReleaseStuck();
                 if (!cleanup.Recover()) throw new Refusal("frame cleanup failed, no screenshots until stale frames can be deleted", "lost") { Code = "cleanup:failed" };
                 using var registration = cancellation.Register(() => session.Lease.Stop());
                 session.Lease.Require();

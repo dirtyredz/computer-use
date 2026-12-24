@@ -2,7 +2,7 @@
 id: dk-3d5fab88
 type: task
 created: 2026-12-24
-status: todo
+status: dropped
 since: 2026-12-24
 area:
 priority: P2

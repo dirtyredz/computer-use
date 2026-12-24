@@ -14,6 +14,16 @@ internal static class Input
     internal static Func<bool> OwnerModifiersHeld = () =>
         new[] { 0x10, 0x11, 0x12, 0x5B, 0x5C }.Any(v => Native.GetAsyncKeyState(v) < 0);
 
+    /// <summary>True when a key or mouse button reads as down. Tests replace it.</summary>
+    internal static Func<int, bool> IsDown = vk => Native.GetAsyncKeyState(vk) < 0;
+
+    /// <summary>Everything `hold` can press: mouse buttons, named keys, digits, letters, F1-F12 and punctuation.</summary>
+    static readonly int[] Holdable =
+    [
+        0x01, 0x02, 0x04, 0x08, 0x09, 0x0D, 0x1B, .. Enumerable.Range(0x20, 9), 0x2E, .. Enumerable.Range(0x30, 10),
+        .. Enumerable.Range(0x41, 26), .. Enumerable.Range(0x70, 12), .. Enumerable.Range(0xBA, 7), .. Enumerable.Range(0xDB, 5), 0xE2,
+    ];
+
     /// <summary>How long after a batch the Beacon pill stays click-through, covering the queued hardware messages.</summary>
     internal const long PassthroughTailMs = 150;
 
@@ -159,6 +169,26 @@ internal static class Input
     /// <summary>Key-ups for Ctrl/Alt/Shift after the stop chord. Release-only, so deliberately ungated.</summary>
     public static void ReleaseStopModifiers() =>
         Release([.. new ushort[] { 0x10, 0x12, 0x11 }.Select(vk => Key(vk, ScanOf(vk), Native.KEYEVENTF_KEYUP))]);
+
+    /// <summary>Releases whatever reads as down, clearing input a crashed earlier run left stuck. Release-only, so ungated.</summary>
+    public static void ReleaseStuck()
+    {
+        var ups = Holdable.Where(IsDown).Select(vk => vk switch
+        {
+            0x01 => ButtonUp(Native.MOUSEEVENTF_LEFTUP),
+            0x02 => ButtonUp(Native.MOUSEEVENTF_RIGHTUP),
+            0x04 => ButtonUp(Native.MOUSEEVENTF_MIDDLEUP),
+            _ => Key(0, ScanOf((ushort)vk), Native.KEYEVENTF_SCANCODE | Native.KEYEVENTF_KEYUP |
+                (vk is >= 0x21 and <= 0x28 or 0x2E ? Native.KEYEVENTF_EXTENDEDKEY : 0)),
+        }).ToArray();
+        if (!Release(ups)) throw new Refusal("short delivery");
+    }
+
+    static Native.INPUT ButtonUp(uint flags) => new()
+    {
+        type = Native.INPUT_MOUSE,
+        u = new Native.InputUnion { mi = new Native.MOUSEINPUT { dwFlags = flags, dwExtraInfo = Tag } },
+    };
 
     /// <summary>Hardware scan code for a virtual key on the current layout (RDP clients forward scan codes, not VKs).</summary>
     internal static ushort ScanOf(ushort vk) => (ushort)Native.MapVirtualKeyEx(vk, 0, Native.GetKeyboardLayout(0));
