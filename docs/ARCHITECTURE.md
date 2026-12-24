@@ -12,4 +12,12 @@ A screenshot can be published without a confirmed foreground. The published fram
 
 On partial delivery only outstanding releases are sent. The stop chord consumes ScrollLock down, repeats and up and releases the chord modifiers. `--observe-only` refuses input tools before any window check.
 
+### Timed input
+
+`HoldPlan` validates the complete call before delivery. `HoldRunner` schedules one optional key within the primary interval using monotonic deadlines. It checks authority before each down and polls at intervals of up to 25 ms, including the point for a mouse hold. Each poll renews the takeover window and the valid lease. Polling leaves the Stop pill accessible.
+
+One locked list records releases for accepted downs in reverse order. Normal cleanup, MCP shutdown and the process exit, Ctrl+C and unhandled exception handlers drain the same list without waiting on the owner UI. Only unsent releases are retried. Exhaustion raises `short delivery` and ends control. A successful hold settles and publishes its frame after cleanup.
+
+### Frame storage
+
 FrameStore writes under the configured project's `.tmp/desk`. A session directory holds at most three recent PNGs and an exclusive marker. Startup reaps abandoned marked sessions. A stop or idle timeout deletes the frames; `release`/`end` deletes the session. Separate JSONL logs retain timing, action names, coordinates, text length and an eight-digit SHA-256 prefix.

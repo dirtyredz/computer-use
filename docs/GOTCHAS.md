@@ -2,6 +2,9 @@
 
 ## S1 validator notes
 
+- Unity bindings need scan-code input. Use `hold` for a sustained press and `key` for a tap. Keep the click-only pass-through flag out of timed waits so the owner can press Stop after the injection tail.
+- The build-host bridge advertises a static tool list. After adding a tool, refresh the sibling bridge's `scripts/build-host/desk-tools.json` from the initialized server's `tools/list` result array and restart the bridge and client. Verify `runtimeOptions.rollForward` is `Major` in the published runtimeconfig before deployment.
+
 - Keep `RollForward` set to `Major` in `DeskControl.csproj`. The deploy target has only the .NET 9 desktop runtime. Without this setting the .NET 8 app exits with a missing-framework error (`-2147450730`). The offline test checks the generated `desk-control.runtimeconfig.json`.
 - Capture covers the whole virtual screen. Take a fresh screenshot after changing focus, including after clicks and key chords that activate a different window.
 - Desk Control cannot detect a lock screen or sign-in prompt drawn inside a declared remote window. Stop if the screenshot shows one. Focus can also change between the final check and delivery.
