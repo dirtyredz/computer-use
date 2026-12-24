@@ -2,13 +2,9 @@ using System.Runtime.InteropServices;
 
 namespace DeskControl;
 
-/// <summary>
-/// The only SendInput caller. Every key is ONE atomic SendInput batch containing its own down AND up events.
-/// A click is a down batch, a short hold, then an up batch that is always sent (and retried), so a stop
-/// can never leave a button held.
-/// </summary>
 internal enum MouseButton { Left, Right, Middle }
 
+/// <summary>The sole SendInput caller. Taps are atomic, clicks and holds have separate releases.</summary>
 internal static class Input
 {
     /// <summary>Stamped into dwExtraInfo of every event we inject so the hooks can tell ours from other software's.</summary>
@@ -17,6 +13,16 @@ internal static class Input
     /// <summary>True when the owner physically holds Shift/Ctrl/Alt/Win. Tests replace it.</summary>
     internal static Func<bool> OwnerModifiersHeld = () =>
         new[] { 0x10, 0x11, 0x12, 0x5B, 0x5C }.Any(v => Native.GetAsyncKeyState(v) < 0);
+
+    /// <summary>True when a key or mouse button reads as down. Tests replace it.</summary>
+    internal static Func<int, bool> IsDown = vk => Native.GetAsyncKeyState(vk) < 0;
+
+    /// <summary>Everything `hold` can press: mouse buttons, named keys, digits, letters, F1-F12 and punctuation.</summary>
+    static readonly int[] Holdable =
+    [
+        0x01, 0x02, 0x04, 0x08, 0x09, 0x0D, 0x1B, .. Enumerable.Range(0x20, 9), 0x2E, .. Enumerable.Range(0x30, 10),
+        .. Enumerable.Range(0x41, 26), .. Enumerable.Range(0x70, 12), .. Enumerable.Range(0xBA, 7), .. Enumerable.Range(0xDB, 5), 0xE2,
+    ];
 
     /// <summary>How long after a batch the Beacon pill stays click-through, covering the queued hardware messages.</summary>
     internal const long PassthroughTailMs = 150;
@@ -39,20 +45,40 @@ internal static class Input
     /// <summary>True while our own mouse batch is being injected (and briefly after), so the Beacon pill never receives it.</summary>
     internal static bool Injecting => Volatile.Read(ref injectingUntil) > Clock();
 
-    /// <summary>Makes the Beacon pill click-through; runs on the injecting thread before every batch. The owner UI wires it.</summary>
-    internal static Action ClickThrough = () => { };
+    /// <summary>Sets whether the Beacon pill is click-through; true before every batch, on the injecting thread. The owner UI wires it.</summary>
+    internal static Action<bool> ClickThrough = _ => { };
 
     /// <summary>Runs the injector with the pass-through window open until a short tail after it returns.</summary>
-    static uint Inject(Native.INPUT[] batch, Action<Native.POINT?>? gate = null, Native.POINT? at = null)
+    internal static uint Inject(Native.INPUT[] batch, Action<Native.POINT?>? gate = null, Native.POINT? at = null,
+        Func<Native.INPUT[], uint>? deliver = null)
     {
         Volatile.Write(ref injectingUntil, long.MaxValue);
         try
         {
-            ClickThrough();
+            ClickThrough(true);
             gate?.Invoke(at);
-            return Injector(batch);
+            return (deliver ?? Injector)(batch);
         }
         finally { if (!holding) Volatile.Write(ref injectingUntil, Clock() + PassthroughTailMs); }
+    }
+
+    /// <summary>
+    /// Runs a pointer check with the pill click-through, so it resolves the window beneath the pill, then restores it
+    /// so Stop stays clickable. Holding the window open meanwhile stops the pill's own refresh from undoing it.
+    /// </summary>
+    internal static void Beneath(Action check)
+    {
+        long until = Interlocked.Exchange(ref injectingUntil, long.MaxValue);
+        try
+        {
+            ClickThrough(true);
+            check();
+        }
+        finally
+        {
+            Volatile.Write(ref injectingUntil, until);
+            ClickThrough(Injecting);
+        }
     }
 
     static readonly int Size = Marshal.SizeOf<Native.INPUT>();
@@ -101,13 +127,14 @@ internal static class Input
     }
 
     // Only the outstanding releases may be retried, never the original input.
-    static void Release(Native.INPUT[] outstanding)
+    internal static bool Release(Native.INPUT[] outstanding, bool bypassUi = false)
     {
         for (int i = 0; i < 3 && outstanding.Length != 0; i++)
         {
-            int sent = (int)Inject(outstanding);
+            int sent = (int)(bypassUi ? Injector(outstanding) : Inject(outstanding));
             outstanding = outstanding[sent..];
         }
+        return outstanding.Length == 0;
     }
 
     /// <summary>Key-ups / button-ups for every down in the inserted prefix whose up was not inserted.</summary>
@@ -162,11 +189,45 @@ internal static class Input
     public static void ReleaseStopModifiers() =>
         Release([.. new ushort[] { 0x10, 0x12, 0x11 }.Select(vk => Key(vk, ScanOf(vk), Native.KEYEVENTF_KEYUP))]);
 
+    /// <summary>Releases whatever reads as down, clearing input a crashed earlier run left stuck. Release-only, so ungated.</summary>
+    public static void ReleaseStuck()
+    {
+        var ups = Holdable.Where(IsDown).Select(vk => vk switch
+        {
+            0x01 => ButtonUp(Native.MOUSEEVENTF_LEFTUP),
+            0x02 => ButtonUp(Native.MOUSEEVENTF_RIGHTUP),
+            0x04 => ButtonUp(Native.MOUSEEVENTF_MIDDLEUP),
+            _ => Key(0, ScanOf((ushort)vk), Native.KEYEVENTF_SCANCODE | Native.KEYEVENTF_KEYUP |
+                (vk is >= 0x21 and <= 0x28 or 0x2E ? Native.KEYEVENTF_EXTENDEDKEY : 0)),
+        }).ToArray();
+        if (!Release(ups)) throw new Refusal("short delivery");
+    }
+
+    static Native.INPUT ButtonUp(uint flags) => new()
+    {
+        type = Native.INPUT_MOUSE,
+        u = new Native.InputUnion { mi = new Native.MOUSEINPUT { dwFlags = flags, dwExtraInfo = Tag } },
+    };
+
     /// <summary>Hardware scan code for a virtual key on the current layout (RDP clients forward scan codes, not VKs).</summary>
     internal static ushort ScanOf(ushort vk) => (ushort)Native.MapVirtualKeyEx(vk, 0, Native.GetKeyboardLayout(0));
 
     /// <summary>Click (left unless told otherwise) or wheel at a physical screen point using absolute virtual-desktop coordinates.</summary>
     public static void Pointer(Action<Native.POINT?> gate, int x, int y, int wheel = 0, MouseButton button = MouseButton.Left)
+    {
+        var batch = PointerBatch(x, y, wheel, button);
+        Send(gate, batch, new Native.POINT { X = x, Y = y }, wheel == 0 ? ReleasesFor(batch) : null);
+    }
+
+    internal static MouseButton ParseButton(string button) => button switch
+    {
+        "left" => MouseButton.Left,
+        "right" => MouseButton.Right,
+        "middle" => MouseButton.Middle,
+        _ => throw new Refusal("invalid button: use left, right or middle") { Code = "args" },
+    };
+
+    internal static Native.INPUT[] PointerBatch(int x, int y, int wheel, MouseButton button)
     {
         int vx = Native.GetSystemMetrics(Native.SM_XVIRTUALSCREEN), vy = Native.GetSystemMetrics(Native.SM_YVIRTUALSCREEN);
         int vw = Native.GetSystemMetrics(Native.SM_CXVIRTUALSCREEN), vh = Native.GetSystemMetrics(Native.SM_CYVIRTUALSCREEN);
@@ -175,14 +236,13 @@ internal static class Input
         Native.INPUT M(uint f) => new() { type = Native.INPUT_MOUSE, u = new Native.InputUnion { mi = new Native.MOUSEINPUT { dx = nx, dy = ny, dwFlags = f | abs, dwExtraInfo = Tag } } };
         var action = M(0x0800);
         action.u.mi.mouseData = unchecked((uint)(-120 * wheel));
-        var at = new Native.POINT { X = x, Y = y };
-        var (down, up) = button switch
+        if (wheel != 0) return [M(Native.MOUSEEVENTF_MOVE), action];
+        var down = button switch
         {
-            MouseButton.Right => (Native.MOUSEEVENTF_RIGHTDOWN, Native.MOUSEEVENTF_RIGHTUP),
-            MouseButton.Middle => (Native.MOUSEEVENTF_MIDDLEDOWN, Native.MOUSEEVENTF_MIDDLEUP),
-            _ => (Native.MOUSEEVENTF_LEFTDOWN, Native.MOUSEEVENTF_LEFTUP),
+            MouseButton.Right => Native.MOUSEEVENTF_RIGHTDOWN,
+            MouseButton.Middle => Native.MOUSEEVENTF_MIDDLEDOWN,
+            _ => Native.MOUSEEVENTF_LEFTDOWN,
         };
-        if (wheel == 0) Send(gate, [M(Native.MOUSEEVENTF_MOVE), M(down)], at, [M(up)]);
-        else Send(gate, [M(Native.MOUSEEVENTF_MOVE), action], at);
+        return [M(Native.MOUSEEVENTF_MOVE), M(down)];
     }
 }

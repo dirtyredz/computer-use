@@ -2,6 +2,8 @@
 
 ## S1
 
+- Timed holds (dk-9cb7a34a) keep one optional overlapping key in the serialized call. This supports diagonal walking without leaving a down awaiting another request. Cap the call's input interval at ten seconds, poll the existing guards every 25 ms or sooner and share release tracking with managed shutdown handlers. Forced termination can skip those handlers.
+
 - Input guard (dk-21d3d6a3). The current foreground must match the last published frame. Click and wheel batches also check the top-level window under the point. Remote desktop defaults to blocked and can be declared by a specific title substring for the current session. Local sign-in, lock and credential windows have no override. Window identity is checked without interpreting the screenshot pixels.
 
 - Owner ruling 8 moved S1 to whole-screen capture and desktop-wide control. The original target approval and WGC capture decisions live in `plans/computer-use.md` and the S0 findings.

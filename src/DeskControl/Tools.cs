@@ -6,11 +6,11 @@ namespace DeskControl;
 
 internal sealed class Tools(FrameStore store, TimeSpan idle, bool observeOnly) : IDisposable
 {
-    static readonly HashSet<string> InputTools = ["type", "click", "key", "scroll", "scroll_to_end"];
-    OwnerUi? ui;
+    static readonly HashSet<string> InputTools = ["type", "click", "key", "hold", "scroll", "scroll_to_end"];
+    IOwnerUi? ui;
     Session? Current => ui?.Current;
     volatile bool ended;
-    internal Func<Action, string, OwnerUi> CreateOwnerUi { get; init; } = (purge, root) => new(purge, root);
+    internal Func<Action, string, IOwnerUi> CreateOwnerUi { get; init; } = (purge, root) => new OwnerUi(purge, root);
     internal Func<Native.POINT?, InputWindow?> ProbeWindow { get; init; } = WindowProbe.Read;
     internal Func<Bitmap> CaptureBitmap { get; init; } = ScreenCapture.Take;
 
@@ -65,7 +65,9 @@ internal sealed class Tools(FrameStore store, TimeSpan idle, bool observeOnly) :
                 ui ??= CreateOwnerUi(() => cleanup.Run(store.Purge), store.Root);
                 if (!ui.Alive) throw new Refusal("owner UI stopped, no input until restart", "lost") { Code = "ui:dead" };
                 if (StickyOwnerStop && Current is { OwnerStopped: true }) throw new Refusal("owner stopped control; do not start another session until the owner re-enables it", "lost") { Code = "owner:stopped" };
+                var before = Current;
                 var session = ui.Begin(() => new Lease(() => Environment.TickCount64, (long)idle.TotalMilliseconds));
+                if (!observeOnly && session != before) Input.ReleaseStuck();
                 if (!cleanup.Recover()) throw new Refusal("frame cleanup failed, no screenshots until stale frames can be deleted", "lost") { Code = "cleanup:failed" };
                 using var registration = cancellation.Register(() => session.Lease.Stop());
                 session.Lease.Require();
@@ -138,17 +140,11 @@ internal sealed class Tools(FrameStore store, TimeSpan idle, bool observeOnly) :
                         fields["scroll_lock"] = locks.Scroll;
                         break;
                     case "click":
-                        var button = (Str("button") ?? "left") switch
-                        {
-                            "left" => MouseButton.Left,
-                            "right" => MouseButton.Right,
-                            "middle" => MouseButton.Middle,
-                            _ => throw new Refusal("invalid button: use left, right or middle") { Code = "args" },
-                        };
+                        var button = Input.ParseButton(Str("button") ?? "left");
                         var point = PointForInput();
                         LogInput(name);
                         Input.Pointer(Gate, point.X, point.Y, 0, button);
-                        Interlocked.Exchange(ref ui.ClickTime, Environment.TickCount64);
+                        ui.MarkClick();
                         break;
                     case "scroll": case "scroll_to_end":
                         amount ??= 5;
@@ -172,6 +168,12 @@ internal sealed class Tools(FrameStore store, TimeSpan idle, bool observeOnly) :
                                 break;
                             }
                         }
+                        break;
+                    case "hold":
+                        var hold = HoldPlan.Create(args, session.LatestFrame);
+                        LogInput(name);
+                        HoldRunner.Run(hold, Gate, cancellation);
+                        using (var shot = Sample.Settled(timeout, TakeFrame)) Publish(shot);
                         break;
                     case "key":
                         LogInput(name);

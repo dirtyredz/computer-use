@@ -31,6 +31,10 @@ if (tokenFile != null)
 using var store = new FrameStore(root);
 using var tools = new Tools(store, TimeSpan.FromSeconds(idleSeconds), observeOnly) { StickyOwnerStop = httpPort != 0 };
 
+AppDomain.CurrentDomain.ProcessExit += (_, _) => HoldRunner.OnExit();
+AppDomain.CurrentDomain.UnhandledException += (_, _) => HoldRunner.OnExit();
+Console.CancelKeyPress += (_, _) => HoldRunner.OnExit();
+
 if (httpPort != 0)
 {
     var exit = new CancellationTokenSource();

@@ -90,7 +90,8 @@ internal sealed class McpServer(Tools tools, Action<string>? writeLate = null)
         lock (gate)
         {
             CancelInFlight();
-            pending.GetAwaiter().GetResult();
+            try { HoldRunner.ReleaseAll(); }
+            finally { pending.GetAwaiter().GetResult(); }
         }
     }
 }

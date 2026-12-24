@@ -5,7 +5,7 @@ using DeskControl.Owner;
 
 internal static class InputGuardTests
 {
-    public static void Run(string project, Action<bool, string> check)
+    public static void Run(string project, Action<bool, string> check, bool headless)
     {
         using var store = new FrameStore(project);
         static InputWindow Window(int id, string process, string title = "", params WindowSurface[] hosted) =>
@@ -19,7 +19,7 @@ internal static class InputGuardTests
         Action? afterCapture = null;
         using var tools = new Tools(store, TimeSpan.FromMinutes(1), false)
         {
-            CreateOwnerUi = (purge, root) => new OwnerUi(purge, root, watchMouse: _ => new SilentMouseWatcher()),
+            CreateOwnerUi = (purge, root) => headless ? new TestOwner() : new OwnerUi(purge, root, watchMouse: _ => new SilentMouseWatcher()),
             ProbeWindow = point => point == null ? foreground : underPointer,
             CaptureBitmap = () =>
             {

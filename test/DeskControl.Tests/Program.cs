@@ -6,6 +6,9 @@ using DeskControl;
 using DeskControl.Capture;
 using DeskControl.Owner;
 
+bool headless = Environment.GetEnvironmentVariable("DESK_TEST_HEADLESS") == "1";
+if (headless) Console.WriteLine("Headless run skips live hooks, windows and desktop child smokes.");
+if (headless) Input.IsDown = _ => false;
 int count = 0;
 void Check(bool pass, string test)
 {
@@ -104,7 +107,7 @@ Check(stopClicks == 2, "a normal owner click still stops once");
     Input.Sleep = _ => duringHold = Input.Injecting;
     int throughCalls = 0;
     bool throughBeforeInject = false;
-    Input.ClickThrough = () => throughCalls++;
+    Input.ClickThrough = _ => throughCalls++;
     Input.Injector = b => { duringBatch = Input.Injecting; throughBeforeInject = throughCalls > 0; return (uint)b.Length; };
     Check(!Input.Injecting, "pill is hit-testable before any agent input");
     Input.Pointer(_ => { }, 10, 10);
@@ -113,7 +116,7 @@ Check(stopClicks == 2, "a normal owner click still stops once");
     Check(Input.Injecting, "pill stays click-through within the tail");
     pillClock += 1;
     Check(!Input.Injecting, "pill is hit-testable again after the tail");
-    Input.ClickThrough = () => { };
+    Input.ClickThrough = _ => { };
     Input.Clock = realClock;
     Input.Injector = realInjector;
 }
@@ -260,6 +263,7 @@ var typeSchema = Catalog.All.Single(t => t.name == "type").inputSchema;
 Check(Catalog.Valid(typeSchema, JsonSerializer.SerializeToElement(new { text = "a", allowCapsLock = true })) &&
     !Catalog.Valid(typeSchema, JsonSerializer.SerializeToElement(new { text = "a", allowCapsLock = "yes" })), "allowCapsLock is boolean");
 
+if (!headless)
 using (var watcher = new StopWatcher(() => { }))
 {
     watcher.Reinstall();
@@ -268,7 +272,8 @@ using (var watcher = new StopWatcher(() => { }))
 }
 
 var project = Directory.CreateDirectory(Path.Combine(Environment.CurrentDirectory, ".tmp", "test-" + Guid.NewGuid().ToString("N"))).FullName;
-InputGuardTests.Run(Directory.CreateDirectory(Path.Combine(project, "input-guard")).FullName, Check);
+HoldTests.Run(Directory.CreateDirectory(Path.Combine(project, "hold")).FullName, Check);
+InputGuardTests.Run(Directory.CreateDirectory(Path.Combine(project, "input-guard")).FullName, Check, headless);
 var root = Path.Combine(project, ".tmp", "desk");
 const string sentinel = "SENTINEL_PRIVATE_INPUT";
 using (var storage = new FrameStore(project))
@@ -311,6 +316,7 @@ using (var locked = new FrameStore(project))
     locked.Purge();
     Check(!File.Exists(held), "a retried purge deletes the frame that failed");
 }
+if (!headless)
 {
     int purges = 0;
     using var owner = new OwnerUi(() => purges++);
@@ -320,6 +326,7 @@ using (var locked = new FrameStore(project))
     var second = owner.Begin(() => new Lease(() => time, idleMs));
     Check(second != first && purges == 1, "starting control after a stop purges the stopped session's frames");
 }
+if (!headless)
 {
     long leaseClock = 0;
     using var owner = new OwnerUi(() => { });
@@ -334,12 +341,14 @@ using (var locked = new FrameStore(project))
     Check(afterIdle != afterTakeover && afterIdle.Lease.Reason == null, "next call after an idle timeout starts a new session");
 }
 
+if (!headless)
 {
     using var failing = new OwnerUi(() => { }, null, _ => false);
     Check(failing.Alive && !failing.CaptureExcluded, "failed capture exclusion: owner UI still starts, capture_exclusion=false");
     using var working = new OwnerUi(() => { }, null, _ => true);
     Check(working.CaptureExcluded, "successful capture exclusion reports capture_exclusion=true");
 }
+if (!headless)
 {
     // Real windows: the pill lives on the owner UI thread, the agent injects from this thread (a different one).
     using var owner = new OwnerUi(() => { });
@@ -400,10 +409,11 @@ void Serve(string test, string[] arguments, Action<Func<int, string, object, Jso
 }
 string Text(JsonElement result) => result.GetProperty("content")[0].GetProperty("text").GetString()!;
 
-Serve("default", [], request =>
+string[] expectedTools = ["pick_target", "screenshot", "scroll", "scroll_to_end", "type", "click", "key", "hold", "wait_settled", "status", "release", "end"];
+if (!headless) Serve("default", [], request =>
 {
     var names = request(2, "tools/list", new { }).GetProperty("tools").EnumerateArray().Select(t => t.GetProperty("name").GetString());
-    Check(names.SequenceEqual(["pick_target", "screenshot", "scroll", "scroll_to_end", "type", "click", "key", "wait_settled", "status", "release", "end"]), "exact tools");
+    Check(names.SequenceEqual(expectedTools), "exact tools");
     var denied = request(3, "tools/call", new { name = "screenshot", arguments = new { scale = 0.1 } });
     Check(denied.GetProperty("content").GetArrayLength() == 1 &&
         Text(denied).Contains("path") && !denied.GetProperty("isError").GetBoolean(), "screenshot works with no pick");
@@ -412,7 +422,7 @@ Serve("default", [], request =>
     var badButton = request(5, "tools/call", new { name = "click", arguments = new { x = 1, y = 1, button = "back" } });
     Check(badButton.GetProperty("isError").GetBoolean(), "click: unknown button refused");
 });
-Serve("end", [], request =>
+if (!headless) Serve("end", [], request =>
 {
     bool Ok(int id, string tool, object args) => !request(id, "tools/call", new { name = tool, arguments = args }).GetProperty("isError").GetBoolean();
     Check(Ok(30, "screenshot", new { scale = 0.1 }), "end: screenshot before end");
@@ -424,7 +434,7 @@ Serve("end", [], request =>
     request(35, "tools/call", new { name = "end", arguments = new { } });
     Check(Ok(36, "pick_target", new { }), "end: pick_target after repeated end works");
 });
-Serve("cancel", [], request =>
+if (!headless) Serve("cancel", [], request =>
 {
     bool Shot(int id) => !request(id, "tools/call", new { name = "screenshot", arguments = new { scale = 0.1 } }).GetProperty("isError").GetBoolean();
     string Cancel(int id) => JsonSerializer.Serialize(new { jsonrpc = "2.0", method = "notifications/cancelled", @params = new { requestId = id } });
@@ -598,10 +608,12 @@ Check(take.Count == 3, "injected events extend the window");
     Check(init.GetProperty("result").GetProperty("serverInfo").GetProperty("name").GetString() == "desk-control" && init.GetProperty("id").GetInt32() == 2, "Handle: initialize");
     Check(handler.Handle("""{"jsonrpc":"2.0","method":"notifications/initialized"}""").Result == null, "Handle: notification has no reply");
     var list = JsonSerializer.Deserialize<JsonElement>(handler.Handle("""{"jsonrpc":"2.0","id":3,"method":"tools/list"}""").Result!);
-    Check(list.GetProperty("result").GetProperty("tools").GetArrayLength() == Catalog.All.Length, "Handle: tools/list");
+    var names = list.GetProperty("result").GetProperty("tools").EnumerateArray().Select(t => t.GetProperty("name").GetString());
+    Check(names.SequenceEqual(expectedTools), "Handle: tools/list");
     Check(handler.Handle("{bad").Result!.Contains("-32700"), "Handle: parse error");
     handler.Shutdown();
 }
+if (!headless)
 {
     var ownerStoppedField = typeof(Tools).GetField("ui", BindingFlags.NonPublic | BindingFlags.Instance)!;
     string StatusAfterStop(bool sticky)
@@ -616,6 +628,7 @@ Check(take.Count == 3, "injected events extend the window");
     Check(StatusAfterStop(true).Contains("owner stopped control"), "sticky stop: next session is refused in HTTP mode");
     Check(!StatusAfterStop(false).Contains("owner stopped control"), "stdio mode: next call after Stop starts a new session");
 }
+if (!headless)
 {
     var tokenPath = Path.Combine(project, "token.txt");
     File.WriteAllText(tokenPath, "s3cret-token\n");
